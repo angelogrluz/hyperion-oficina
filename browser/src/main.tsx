@@ -19,6 +19,7 @@ import { PurchaseGrid } from "@/components/purchase-grid";
 import { StockMovements } from "@/components/stock-movements";
 import { NifInput } from "@/components/nif-input";
 import { SaveForm } from "@/components/save-form";
+import { GlobalSearchProvider } from "@/components/global-search";
 import { Shell } from "@/components/shell";
 import { SimulationBanner } from "@/components/simulation-banner";
 import { TableShell, Td, Th } from "@/components/table-shell";
@@ -114,7 +115,17 @@ function Frame({ children }: { children: ReactNode }) {
     dateIn: new Date(order.dateIn),
     lines: snap.lines.filter((line) => line.orderId === order.id),
   })));
+  const catalog = {
+    clients: snap.clients.map((client) => ({ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email })),
+    vehicles: snap.vehicles.map((vehicle) => ({ id: vehicle.id, clientId: vehicle.clientId, plate: vehicle.plate, brand: vehicle.brand, model: vehicle.model })),
+    orders: snap.orders.map((order) => ({
+      id: order.id, number: order.number, invoiceNumber: order.invoiceNumber, quoteNumber: order.quoteNumber, quoteId: order.quoteId,
+      problem: order.problem, clientId: order.clientId, vehicleId: order.vehicleId,
+    })),
+    quotes: snap.quotes.map((quote) => ({ id: quote.id, number: quote.number, problem: quote.problem, clientId: quote.clientId, vehicleId: quote.vehicleId })),
+  };
   return (
+    <GlobalSearchProvider catalog={catalog}>
     <Shell user={{ name: session.name, email: session.email ?? "" }} totals={totals} footerExtra={cloudConfigured() ? null : <ResetButton />}>
       <ImportBanner />
       {onSheet ? null : (
@@ -124,6 +135,7 @@ function Frame({ children }: { children: ReactNode }) {
       )}
       {children}
     </Shell>
+    </GlobalSearchProvider>
   );
 }
 
@@ -954,7 +966,7 @@ function ResultsScreen() {
         updatedAt: order.updatedAt,
         lines: snap.lines.filter((line) => line.orderId === order.id).map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice, unitCost: line.unitCost, discountPercent: line.discountPercent, vatRate: line.vatRate })),
       }))}
-      purchases={snap.purchases.map((purchase) => ({ id: purchase.id, date: purchase.date, voided: purchase.voided }))}
+      purchases={snap.purchases.map((purchase) => ({ id: purchase.id, date: purchase.date, voided: purchase.voided, documentType: purchase.documentType }))}
       purchaseLines={snap.purchaseLines.map((line) => ({ purchaseId: line.purchaseId, quantity: line.quantity, cost: line.cost, vatRate: line.vatRate }))}
     />
   );

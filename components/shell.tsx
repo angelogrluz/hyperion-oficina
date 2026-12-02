@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronDown, LogOut, Menu, Search } from "lucide-react";
+import { ChevronDown, LogOut, Menu } from "lucide-react";
+import { GlobalSearchBar } from "@/components/global-search";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { readTheme, subscribeTheme } from "@/lib/theme";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { companyDisplayName, companyLogoSrc, companyReady, readCompanySettings, subscribeCompanySettings } from "@/lib/company-settings";
 import { can, readCurrentUserId, subscribeAccess } from "@/lib/user-settings";
@@ -13,7 +14,6 @@ import { recordPath } from "@/lib/nav-history";
 import { logout } from "@/app/actions/auth";
 import { SheetSidebarProvider } from "@/components/sheet-sidebar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { formatEUR } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -125,11 +125,9 @@ export function Shell({
   footerExtra?: ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   useEffect(() => { recordPath(pathname); }, [pathname]);
   const [open, setOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
-  const [query, setQuery] = useState("");
   useSyncExternalStore(subscribeAccess, readCurrentUserId, () => "");
   const ready = useSyncExternalStore(subscribeCompanySettings, () => companyReady(readCompanySettings()), () => true);
   const companyName = useSyncExternalStore(subscribeCompanySettings, () => companyDisplayName(readCompanySettings()), () => "Oficina");
@@ -149,18 +147,7 @@ export function Shell({
                   <Menu />
                 </button>
                 <Link href="/" className="max-w-[42vw] truncate text-[15px] font-semibold text-[var(--ink)] sm:max-w-[180px]" data-testid="logo-cabecalho">{companyName}</Link>
-                <form
-                  className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 md:max-w-sm"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    router.push(query.trim() ? `/clientes?q=${encodeURIComponent(query.trim())}` : "/clientes");
-                  }}
-                >
-                  <div className="relative w-full">
-                    <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-[var(--muted-text)]" />
-                    <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Pesquisar" aria-label="Pesquisar" className="h-9 border-[var(--line)] bg-[var(--paper)] pl-8 text-[17px]" />
-                  </div>
-                </form>
+                <GlobalSearchBar />
                 <ThemeToggle />
                 <div className="relative">
                   <button type="button" className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-[var(--mist)]" onClick={() => setUserOpen((value) => !value)}>
