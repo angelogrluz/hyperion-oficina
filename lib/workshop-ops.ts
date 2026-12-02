@@ -188,12 +188,21 @@ export function personMs(userId: string, kind: "obra" | "interno", targetId: str
   return mine.reduce((sum, item) => sum + ((item.endedAt ? new Date(item.endedAt).getTime() : now) - new Date(item.startedAt).getTime()), 0);
 }
 
+/** Ends the obra or internal service currently in progress for this person. */
+export function endOpenWork(userId: string, at = new Date().toISOString()) {
+  const open = readLogs().some((item) => item.userId === userId && !item.endedAt);
+  if (!open) return false;
+  writeLogs(readLogs().map((item) => (item.userId === userId && !item.endedAt ? { ...item, endedAt: at } : item)));
+  return true;
+}
+
 export function punch(userId: string) {
   const rows = readPunches();
   const open = rows.find((item) => item.userId === userId && !item.outAt);
   const now = new Date().toISOString();
   if (open) {
     writePunches(rows.map((item) => (item.id === open.id ? { ...item, outAt: now } : item)));
-    writeLogs(readLogs().map((item) => (item.userId === userId && !item.endedAt ? { ...item, endedAt: now } : item)));
+    // Clocking out always ends the work in progress (obra or serviço interno).
+    endOpenWork(userId, now);
   } else writePunches([...rows, { id: crypto.randomUUID(), userId, inAt: now, outAt: null }]);
 }

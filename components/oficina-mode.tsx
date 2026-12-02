@@ -89,6 +89,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
 
   function startDrag(event: ReactPointerEvent, userId: string, orderId: string) {
     event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
     const ids = readAssignments().filter((item) => item.userId === userId).sort((a, b) => a.position - b.position).map((item) => item.orderId);
     const move = (ev: PointerEvent) => {
       const target = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest("[data-order-id]")?.getAttribute("data-order-id");
@@ -174,9 +175,26 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
         </div>
       ) : (
         <div className="grid gap-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-[22px] font-semibold">Obras de {tech.name}</h2>
-            <button type="button" data-testid="reordenar" className="h-12 rounded-xl border px-4 text-[18px]" onClick={() => setReorder((value) => !value)}>{reorder ? "Concluir" : "✎ Ordenar"}</button>
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="reordenar"
+                title={reorder ? "Concluir ordenação" : "Editar ordem das obras"}
+                aria-label={reorder ? "Concluir ordenação" : "Editar ordem das obras"}
+                aria-pressed={reorder}
+                onClick={() => setReorder((value) => !value)}
+                className={`grid size-12 place-items-center rounded-xl text-[22px] ${reorder ? "bg-[var(--glow)] text-white" : "border border-[var(--line)] text-[var(--charcoal)]"}`}
+              >
+                ✎
+              </button>
+              {reorder ? (
+                <button type="button" data-testid="concluir-ordem" onClick={() => setReorder(false)} className="h-12 rounded-xl border border-[var(--glow)] bg-white px-4 text-[18px] font-semibold text-[var(--glow)]">
+                  Concluir
+                </button>
+              ) : null}
+            </span>
           </div>
           <div className="grid gap-2">
             {queue.map((item) => {
@@ -185,7 +203,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
               const active = running?.kind === "obra" && running.targetId === card.id;
               return (
                 <div key={card.id} data-testid="obra-tecnico" data-order-id={card.id} className="flex items-center gap-2">
-                  {reorder ? <span data-testid="drag-handle" aria-label="Arrastar obra" className="grid h-20 w-10 cursor-grab place-items-center rounded-xl bg-[#e1e2e5] text-[22px] select-none active:cursor-grabbing" onPointerDown={(event) => startDrag(event, tech.id, card.id)}>≡</span> : null}
+                  {reorder ? <span data-testid="drag-handle" aria-label="Arrastar obra" className="grid h-20 w-10 cursor-grab touch-none place-items-center rounded-xl bg-[#e1e2e5] text-[22px] select-none active:cursor-grabbing" onPointerDown={(event) => startDrag(event, tech.id, card.id)}>≡</span> : null}
                   <button type="button" className={`h-20 flex-1 rounded-2xl px-4 text-left text-[22px] font-semibold ${active ? "bg-[#1f9d55] text-white" : "bg-[var(--mist)]"}`} onClick={() => { if (!reorder) setOrderId(card.id); }}>
                     {card.number} · {card.plate}
                     <span className="mt-1 block text-[16px] font-normal">{card.vehicle}</span>
@@ -218,11 +236,13 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
           const user = readUsers().find((item) => item.active && item.clocksIn && pinMatches(item.id, ponto));
           if (!user) { setPontoMsg("PIN incorreto."); return; }
           const hadOpen = readPunches().some((item) => item.userId === user.id && !item.outAt);
+          const hadWork = hadOpen && Boolean(openLog(user.id));
           punch(user.id);
           const row = readPunches().filter((item) => item.userId === user.id).at(-1);
           const stamp = new Date(hadOpen ? row?.outAt ?? Date.now() : row?.inAt ?? Date.now());
           const clock = `${String(stamp.getHours()).padStart(2, "0")}:${String(stamp.getMinutes()).padStart(2, "0")}`;
-          setPontoMsg(`${user.name}: ${hadOpen ? "saída" : "entrada"} registada às ${clock}.`);
+          const ended = hadWork ? " A obra ou o serviço interno em curso foi terminado." : "";
+          setPontoMsg(`${user.name}: ${hadOpen ? "saída" : "entrada"} registada às ${clock}.${ended}`);
           setPonto("");
           window.setTimeout(() => { setPinFor(""); setPontoMsg(""); }, 2200);
         }}>
@@ -254,7 +274,7 @@ function paceClass(elapsed: number, hours: number | null) {
 function TechnicianTable({ users, orders, services, now }: { users: Array<{ id: string; name: string }>; orders: OficinaOrder[]; services: Array<{ id: string; name: string }>; now: number }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-[var(--line)] bg-white">
-      <table data-testid="oficina-tabela" className="w-full min-w-[760px] text-left text-[16px]">
+      <table data-testid="oficina-tabela" className="w-full min-w-[760px] text-left text-[18px]">
         <thead>
           <tr className="text-[14px] text-[var(--muted-text)]">
             <th className="px-3 py-2 font-semibold">Nome</th>

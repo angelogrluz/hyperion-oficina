@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { readUsers, subscribeAccess } from "@/lib/user-settings";
-import { readPunches, subscribeOps, writePunches, type Punch } from "@/lib/workshop-ops";
+import { endOpenWork, readPunches, subscribeOps, writePunches, type Punch } from "@/lib/workshop-ops";
 
 function stamp(value: string) {
   const date = new Date(value);
@@ -54,6 +54,7 @@ export function PontosPage() {
           const next = { ...editing, userId, inAt, outAt: outRaw ? new Date(outRaw).toISOString() : null };
           const all = readPunches();
           writePunches(all.some((item) => item.id === next.id) ? all.map((item) => item.id === next.id ? next : item) : [...all, next]);
+          if (next.outAt) endOpenWork(userId, next.outAt);
           setEditing(null);
         }}>
           <label className="text-[16px]">Colaborador

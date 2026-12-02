@@ -331,7 +331,7 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   const demoAccount = isDemoCompany(row);
   // Always created as a draft first: the program's own total is checked against the obra before it becomes final.
   params.set("status", "0");
-  const lineProducts: Array<{ id: string; name: string }> = [];
+  const lineProducts: Array<{ id: string; name: string; reference: string }> = [];
   for (const line of lines) lineProducts.push(await products.idFor(String(line.ref ?? ""), String(line.kind ?? ""), String(line.description ?? "")));
   const sentPrices: number[] = [];
   lines.forEach((line, index) => {
@@ -345,6 +345,8 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
     params.set(`products[${index}][product_id]`, lineProducts[index].id);
     // Exactly the article's name: the PDF prints the article name in italics only when it differs from the line.
     params.set(`products[${index}][name]`, lineProducts[index].name);
+    // Keep the workshop reference on the line (MO, F.OLEO), even if the catalogue article is a name variant (MO-2).
+    params.set(`products[${index}][reference]`, lineProducts[index].reference);
     // Blank line summary (kept; FT2026/34 proved the italic text is the article name, not the summary).
     params.set(`products[${index}][summary]`, BLANK_SUMMARY);
     params.set(`products[${index}][qty]`, String(line.quantity ?? 1));
@@ -851,9 +853,69 @@ async function ensureCustomer(token: string, companyId: string, customer: Record
   const existing = nif === "999999990"
     ? found.find((item) => item.customer_id && /consumidor final/i.test(String(item.name ?? ""))) ?? found.find((item) => item.customer_id && String(item.number ?? "") === "999999990")
     : found.find((item) => item.customer_id) ?? found[0];
-  if (existing?.customer_id) return String(existing.customer_id);
+  if (existing?.customer_id) {
+    await tidyCustomer(token, companyId, existing, customer).catch((error) => {
+      console.error("[prod] customer tidy failed", error instanceof Error ? error.message : String(error));
+    });
+    return String(existing.customer_id);
+  }
   const consumer = nif === "999999990";
   return insertCustomer(token, companyId, customer, paymentMethodId, { vat: nif, number: nif, name: consumer ? "Consumidor Final" : (realName || "Cliente") });
+}
+
+
+function invoiceAddress(customer: Record<string, string>) {
+  const address = String(customer.address ?? "").trim();
+  const city = String(customer.city ?? "").trim();
+  const zip = String(customer.postalCode ?? "").trim();
+  return {
+    address,
+    city,
+    zip_code: /^\d{4}-\d{3}$/.test(zip) ? zip : "",
+  };
+}
+
+function isPlaceholderAddress(item: Record<string, any>) {
+  const address = String(item.address ?? "");
+  const city = String(item.city ?? "");
+  const zip = String(item.zip_code ?? item.zipCode ?? "");
+  return /desconhecida/i.test(address) || /desconhecida/i.test(city) || zip === "0000-000";
+}
+
+
+async function tidyCustomer(token: string, companyId: string, existing: Record<string, any>, customer: Record<string, string>) {
+  const place = invoiceAddress(customer);
+  const hasReal = Boolean(place.address || place.city || place.zip_code);
+  const one = await moloniPost(token, "customers/getOne", new URLSearchParams({ company_id: companyId, customer_id: String(existing.customer_id) })).catch(() => existing);
+  const dirty = isPlaceholderAddress(one);
+  if (!dirty && !hasReal) return;
+  if (!dirty && place.address === String(one.address ?? "").trim() && place.city === String(one.city ?? "").trim() && place.zip_code === String(one.zip_code ?? one.zipCode ?? "").trim()) return;
+  const next = hasReal ? place : { address: "", city: "", zip_code: "" };
+  if (!dirty && !hasReal) return;
+  const params = new URLSearchParams({
+    company_id: companyId,
+    customer_id: String(existing.customer_id),
+    vat: String(one.vat ?? existing.vat ?? ""),
+    number: String(one.number ?? existing.number ?? ""),
+    name: String(one.name ?? existing.name ?? ""),
+    language_id: String(one.language_id ?? 1),
+    address: next.address,
+    zip_code: next.zip_code,
+    city: next.city,
+    country_id: String(one.country_id ?? 1),
+    email: String(one.email ?? ""),
+    phone: String(one.phone ?? ""),
+    salesman_id: String(one.salesman_id ?? 0),
+    maturity_date_id: String(one.maturity_date_id ?? ""),
+    payment_day: String(one.payment_day ?? 0),
+    discount: String(one.discount ?? 0),
+    credit_limit: String(one.credit_limit ?? 0),
+    payment_method_id: String(one.payment_method_id ?? ""),
+    delivery_method_id: String(one.delivery_method_id ?? 0),
+  });
+  if (!params.get("maturity_date_id") || !params.get("payment_method_id")) return;
+  await moloniPost(token, "customers/update", params);
+  console.error("[prod] customer address tidied", String(existing.customer_id));
 }
 
 async function insertCustomer(token: string, companyId: string, customer: Record<string, string>, paymentMethodId: string, who: { vat: string; number: string; name: string }) {
@@ -866,16 +928,16 @@ async function insertCustomer(token: string, companyId: string, customer: Record
   const maturity = maturities.find((item) => Number(item.days ?? -1) === 0) ?? maturities[0];
   if (!maturity?.maturity_date_id) throw new Error("A empresa do programa de faturação não tem prazos de vencimento.");
   const consumer = nif === "999999990";
-  const zip = /^\d{4}-\d{3}$/.test(String(customer.postalCode ?? "").trim()) ? String(customer.postalCode).trim() : "0000-000";
+  const place = invoiceAddress(customer);
   const params = new URLSearchParams({
     company_id: companyId,
     vat: nif,
     number: who.number,
     name: who.name,
     language_id: "1",
-    address: customer.address || "Desconhecida",
-    zip_code: zip,
-    city: customer.city || "Desconhecida",
+    address: place.address,
+    zip_code: place.zip_code,
+    city: place.city,
     country_id: "1",
     email: customer.email || "",
     phone: customer.phone || "",
@@ -924,7 +986,7 @@ function neutralProductName(reference: string, kind: string) {
 }
 
 class LineProducts {
-  private cache = new Map<string, { id: string; name: string }>();
+  private cache = new Map<string, { id: string; name: string; reference: string }>();
   private category = "";
   private unit = "";
   constructor(private token: string, private companyId: string, private taxes: Array<Record<string, any>>, private row: Record<string, unknown>) {}
@@ -955,7 +1017,7 @@ class LineProducts {
   }
 
   // Returns the article for this line and the exact text the line must carry (identical to the article name).
-  async idFor(ref: string, kind: string, description: string): Promise<{ id: string; name: string }> {
+  async idFor(ref: string, kind: string, description: string): Promise<{ id: string; name: string; reference: string }> {
     const base = lineReference(ref, kind);
     const text = lineText(description) || neutralProductName(base, kind);
     const key = `${base}\u0000${text.toUpperCase()}`;
@@ -963,7 +1025,7 @@ class LineProducts {
     if (known) return known;
     const found = await this.candidates(base, text);
     if (found.id) {
-      const hit = { id: found.id, name: found.name };
+      const hit = { id: found.id, name: found.name, reference: base };
       this.cache.set(key, hit);
       return hit;
     }
@@ -1007,7 +1069,7 @@ class LineProducts {
           throw new Error("O programa de faturação não devolveu o artigo criado.");
         }
         console.error("[prod] line product created", reference, service ? "servico" : "peca", text.slice(0, 40));
-        const hit = { id: String(created.product_id), name: text };
+        const hit = { id: String(created.product_id), name: text, reference: base };
         this.cache.set(key, hit);
         return hit;
       } catch (error) {
@@ -1016,7 +1078,7 @@ class LineProducts {
         const again = await moloniList(this.token, "products/getByReference", { company_id: this.companyId, reference, exact: "1" }).catch(() => [] as Array<Record<string, any>>);
         const retry = again.find((item) => item.product_id && sameText(String(item.name ?? ""), text));
         if (retry?.product_id) {
-          const hit = { id: String(retry.product_id), name: String(retry.name).trim() };
+          const hit = { id: String(retry.product_id), name: String(retry.name).trim(), reference: base };
           this.cache.set(key, hit);
           return hit;
         }
