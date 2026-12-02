@@ -342,11 +342,13 @@ function OrderScreen() {
 }
 
 function NewOrder() {
+  const location = useLocation();
   const snap = useSnap();
   if (!snap) return null;
   const catalog = editorCatalog(snap);
   return (
     <DocumentEditor
+      key={`nova:${location.key}`}
       mode="order"
       savedStatus="aberta"
       locked={false}
@@ -568,7 +570,7 @@ function Purchases() {
   if (!snap) return null;
   return (
     <div>
-      <PageHeader title="Compras a Fornecedores" description="Vista de linhas. Os dados ficam guardados neste browser." />
+      <PageHeader title="Compras a Fornecedores" description="Lançamento por linhas das faturas e outros documentos de fornecedores." />
       <PurchaseGrid
         today={lisbonParts().iso}
         suppliers={snap.suppliers.map((supplier) => ({ id: supplier.id, name: supplier.name }))}

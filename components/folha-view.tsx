@@ -487,13 +487,13 @@ export function FolhaView({
   useEffect(() => {
     setHeader(
       <div className="flex h-12 w-full items-stretch gap-px bg-[#e4e6ea] px-1 py-1 shadow-[0_1px_2px_rgba(34,39,42,.12)]">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 bg-[#f4f6f8] px-2">
+        <div className="flex min-w-[13.5rem] flex-[1.15] items-center gap-1.5 bg-[#f4f6f8] px-2">
           <span className="text-[var(--glow)]" aria-hidden><DocIcon /></span>
           <span className="text-[var(--glow)]" aria-hidden><DocIcon /></span>
-          <div className="min-w-0 leading-tight">
+          <div className="leading-tight">
             <p className="text-[13px] tracking-wide text-[var(--steel)] uppercase">Folha de Obra</p>
-            <div className="flex items-center gap-1.5">
-              <p className="truncate text-[17px] font-semibold">{number ?? "Nova"}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p data-testid="folha-numero" className="text-[17px] font-semibold whitespace-nowrap">{number ?? "Nova"}</p>
               {statusLabel ? <span className="rounded bg-[#1f4b3a] px-1.5 py-0.5 text-[12px] font-semibold text-white">{statusLabel}</span> : null}
               {imported ? <span className="rounded border border-[var(--glow)] px-1.5 py-0.5 text-[12px] font-semibold text-[var(--glow)]">Importado</span> : null}
               {approval && statusLabel !== "Faturada" ? <ApprovalBadge approval={approval} at={approvalAt} /> : null}
@@ -614,9 +614,9 @@ export function FolhaView({
       <div className="min-w-0 bg-white text-[var(--charcoal)]">
         <SymptomList documentId={documentId || "rascunho"} />
         <div className="mt-2 flex flex-wrap items-end gap-1 border-b border-[#eaeaf2] px-2 py-1">
-          <label className="min-w-48 flex-1 text-[16px]">
+          <label className="min-w-48 flex-1 text-[18px]">
             Observações do cliente
-            <Textarea value={problem} disabled={locked} onChange={(event) => onProblem(event.target.value)} className="mt-0.5 min-h-8 border-[#e1e2e5] text-[17px]" />
+            <Textarea value={problem} disabled={locked} onChange={(event) => onProblem(event.target.value)} className="mt-0.5 min-h-8 border-[#e1e2e5] text-[18px]" />
           </label>
           <MiniSelect label="Chave de segurança" value={keyBox} onChange={setKeyBox} />
           <MiniSelect label="Livro de manutenção" value={book} onChange={setBook} />
@@ -672,7 +672,7 @@ export function FolhaView({
         ) : null}
         {tab === "Folha de obra" || tab === "Consumíveis" ? (
           <>
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 px-2 py-1 text-[16px] text-[var(--charcoal)]">
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 px-2 py-1 text-[18px] text-[var(--charcoal)]">
               <span>Custo {formatEUR(custo)}</span>
               <span>PVP {formatEUR(pvp)}</span>
               <span>Lucro {formatEUR(lucro)}</span>
@@ -684,11 +684,11 @@ export function FolhaView({
               <span>IVA {formatEUR(iva)}</span>
             </div>
             <div className="overflow-x-auto">
-              <table data-testid="sheet-table" className={`w-full table-fixed border-collapse text-[16px] text-[var(--charcoal)] ${wide ? (lineEditMode ? "min-w-[1476px]" : "min-w-[1444px]") : "min-w-[640px]"}`}>
+              <table data-testid="sheet-table" className={`w-full table-fixed border-collapse text-[18px] text-[var(--charcoal)] ${wide ? (lineEditMode ? "min-w-[1476px]" : "min-w-[1444px]") : "min-w-[640px]"}`}>
                 <colgroup>
                   <col style={{ width: wide ? "36px" : "28px" }} />
                   {lineEditMode ? <col style={{ width: wide ? "32px" : "28px" }} /> : null}
-                  <col style={{ width: wide ? "120px" : "92px" }} />
+                  <col style={{ width: wide ? "128px" : "108px" }} />
                   <col />
                   {wide ? <col style={{ width: "112px" }} /> : null}
                   <col style={{ width: wide ? "128px" : "90px" }} />
@@ -705,7 +705,7 @@ export function FolhaView({
                   {wide ? <col style={{ width: "56px" }} /> : null}
                   <col style={{ width: wide ? "32px" : "28px" }} />
                 </colgroup>
-                <thead className="text-[16px] text-[var(--charcoal)]">
+                <thead className="text-[17px] text-[var(--charcoal)]">
                   <tr>
                     <th className="overflow-hidden bg-[#e1e2e5] px-1 py-1.5 text-center font-semibold whitespace-nowrap">O</th>
                     {lineEditMode ? <th className="overflow-hidden bg-[#e1e2e5] px-0.5 py-1.5" aria-label="Ordenar" /> : null}
@@ -772,7 +772,7 @@ export function FolhaView({
                           value={row.line.kind}
                           disabled={locked}
                           onChange={(event) => onLine(row.line.key, { kind: event.target.value as SheetLine["kind"] })}
-                          className="h-8 w-full min-w-0 bg-transparent text-[15px] outline-none"
+                          className="h-8 w-full min-w-0 bg-transparent text-[17px] outline-none"
                         >
                           {LINE_KINDS.map((item) => (
                             <option key={item.value} value={item.value}>{item.value === "peca" && row.line.kind === "peca" ? row.family : item.label}</option>
@@ -854,7 +854,7 @@ export function FolhaView({
                     </td>
                     {lineEditMode ? <td /> : null}
                     <td className="px-1 py-1">
-                      <select aria-label="Família da nova linha" data-testid="new-line-kind" value={draft.kind} disabled={locked} onChange={(event) => setDraft((current) => ({ ...current, kind: event.target.value as typeof current.kind }))} className="h-8 w-full min-w-0 bg-transparent text-[15px] text-[var(--steel)] outline-none">
+                      <select aria-label="Família da nova linha" data-testid="new-line-kind" value={draft.kind} disabled={locked} onChange={(event) => setDraft((current) => ({ ...current, kind: event.target.value as typeof current.kind }))} className="h-8 w-full min-w-0 bg-transparent text-[17px] text-[var(--steel)] outline-none">
                         <option value="">Novo (auto)</option>
                         {LINE_KINDS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                       </select>
@@ -896,7 +896,7 @@ export function FolhaView({
                   </tr>
                 </tbody>
                 <tfoot>
-                  <tr className="text-[16px] font-semibold text-[var(--charcoal)]">
+                  <tr className="text-[18px] font-semibold text-[var(--charcoal)]">
                     {showCosts ? (
                       <>
                         <td className="px-1 py-1" colSpan={beforePrice}>s/IVA {formatEUR(base)}</td>
@@ -1325,7 +1325,7 @@ function Cell({
         onChange(event.target.value);
         onFocus?.(event.currentTarget);
       }}
-      className={`box-border h-8 w-full min-w-0 bg-transparent px-1 text-[16px] text-[var(--charcoal)] outline-none ${narrow ? "text-center" : ""} ${align === "right" ? "text-right" : ""}`}
+      className={`box-border h-9 w-full min-w-0 bg-transparent px-1 text-[18px] text-[var(--charcoal)] outline-none ${narrow ? "text-center" : ""} ${align === "right" ? "text-right" : ""}`}
     />
   );
 }
@@ -1375,7 +1375,7 @@ function NumberCell({
           event.currentTarget.blur();
         }
       }}
-      className="box-border h-8 w-full min-w-0 bg-transparent px-0 text-right text-[16px] outline-none"
+      className="box-border h-9 w-full min-w-0 bg-transparent px-0 text-right text-[18px] outline-none"
     />
   );
 }
@@ -1401,7 +1401,7 @@ function Spec({ label, value, onChange, disabled, wide }: { label: string; value
   return (
     <label className={wide ? "col-span-2 block min-w-0" : "block min-w-0"}>
       <span className="block text-[13px] tracking-wide text-[var(--steel)] uppercase">{label}</span>
-      <input aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} className="h-8 w-full border-0 border-b border-[#eaeaf2] bg-transparent px-0 text-[16px] outline-none disabled:text-[var(--charcoal)]" />
+      <input aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} className="h-9 w-full border-0 border-b border-[#eaeaf2] bg-transparent px-0 text-[18px] outline-none disabled:text-[var(--charcoal)]" />
     </label>
   );
 }
@@ -1411,7 +1411,7 @@ function VatSelect({ value, disabled, allowDefault, testId, onChange }: { value:
   const current = (parseDecimal(value) ?? null) === null ? "" : String(parseDecimal(value));
   const options = current && !VAT_CHOICES.includes(current) ? [...VAT_CHOICES, current] : VAT_CHOICES;
   return (
-    <select data-testid={testId} aria-label="IVA %" value={current} disabled={disabled} onChange={(event) => onChange(event.target.value)} className="h-8 w-full min-w-0 bg-transparent text-right text-[16px] tabular-nums outline-none">
+    <select data-testid={testId} aria-label="IVA %" value={current} disabled={disabled} onChange={(event) => onChange(event.target.value)} className="h-9 w-full min-w-0 bg-transparent text-right text-[18px] tabular-nums outline-none">
       {allowDefault ? <option value="">Auto</option> : null}
       {options.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
     </select>

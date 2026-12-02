@@ -27,7 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { isConsumidorFinal } from "@/lib/consumidor";
 import { SHEET_PAYMENTS } from "@/lib/moloni/service";
-import { clearSheetDraft, readSheetDraft, writeSheetDraft, type SheetDraft } from "@/lib/sheet-draft";
+import { clearSheetDraft, discardNewSheetDraft, readSheetDraft, writeSheetDraft, type SheetDraft } from "@/lib/sheet-draft";
 import { markUnsaved, registerSaveFlush } from "@/lib/unsaved";
 import { ECOLUB_REF, defaultMargin, includesSearch, isOilArticle, lineAmounts, normalizeArticleDescription, normalizeNif, normalizePlate, parseDecimal, platesMatch, salePrice, sumTotals } from "@/lib/domain";
 import { ecolubDefaults } from "@/src/config";
@@ -265,9 +265,15 @@ export function DocumentEditor({
   const router = useRouter();
   const keepSaved = locked || (invoice?.provider ?? "").toLowerCase() === "importado";
   // A leftover local draft identical to what is saved is not «unsaved»: ignore (and drop) it.
+  // A new obra («Nova ordem») always starts empty: leftover «nova» drafts are dropped, never restored
+  // (otherwise a just-saved obra would reappear and its stock could be taken twice).
   const draft = useRef((() => {
-    const stored = keepSaved ? null : readSheetDraft(documentId ?? "nova");
-    if (!stored || !documentId) return stored;
+    if (!documentId) {
+      discardNewSheetDraft();
+      return null;
+    }
+    const stored = keepSaved ? null : readSheetDraft(documentId);
+    if (!stored) return null;
     const base = vehicles.find((vehicle) => vehicle.id === (stored.vehicleId || initial.vehicleId));
     if (draftMatchesSaved(stored, initial, base)) {
       clearSheetDraft(documentId);
@@ -701,9 +707,9 @@ export function DocumentEditor({
   }, [locked, documentId]);
 
   useEffect(() => {
-    if (mode !== "order" || locked) return;
-    if (revision === 0 && documentId) return;
-    writeSheetDraft(draftWriter.current(documentId ?? "nova"));
+    if (mode !== "order" || locked || !documentId) return;
+    if (revision === 0) return;
+    writeSheetDraft(draftWriter.current(documentId));
   }, [revision, documentId, mode, locked]);
 
   useEffect(() => {
@@ -727,7 +733,7 @@ export function DocumentEditor({
   useEffect(() => {
     if (mode !== "order") return;
     return registerSaveFlush(async () => {
-      if (unsavedRef.current || !documentId) writeSheetDraft(draftWriter.current(documentId ?? "nova"));
+      if (documentId && unsavedRef.current) writeSheetDraft(draftWriter.current(documentId));
       if (!documentId || locked) return true;
       if (!dirty && revisionRef.current === 0) return true;
       const result = await flushRef.current({ silent: true, navigate: false });
@@ -738,7 +744,7 @@ export function DocumentEditor({
   useEffect(() => {
     if (mode !== "order") return;
     const flushNow = () => {
-      if (unsavedRef.current || !documentId) writeSheetDraft(draftWriter.current(documentId ?? "nova"));
+      if (documentId && unsavedRef.current) writeSheetDraft(draftWriter.current(documentId));
       if (documentId && !locked && (dirty || revisionRef.current > 0)) {
         void flushRef.current({ silent: true, navigate: false });
       }

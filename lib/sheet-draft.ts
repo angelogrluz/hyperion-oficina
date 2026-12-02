@@ -49,3 +49,7 @@ export function clearSheetDraft(id: string) {
   const current = readSheetDraft(id);
   if (current) localStorage.removeItem(KEY);
 }
+/** Opening «Nova ordem» must start empty, so a leftover draft from a just-saved obra is dropped. */
+export function discardNewSheetDraft() {
+  clearSheetDraft("nova");
+}
