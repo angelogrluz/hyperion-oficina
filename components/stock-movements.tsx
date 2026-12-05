@@ -8,6 +8,7 @@ import {
   buildStockLedger,
   isHiddenStockArticle,
   type MovementArticle,
+  type MovementCreditReturn,
   type MovementLine,
   type MovementOrder,
   type MovementPurchase,
@@ -20,6 +21,7 @@ export type StockMovementData = {
   purchaseLines: MovementPurchaseLine[];
   orders: MovementOrder[];
   lines: MovementLine[];
+  creditReturns?: MovementCreditReturn[];
 };
 
 export function StockMovements({ data, initialRef = "" }: { data: StockMovementData; initialRef?: string }) {
@@ -48,6 +50,7 @@ export function StockMovements({ data, initialRef = "" }: { data: StockMovementD
       purchaseLines: data.purchaseLines,
       orders: data.orders,
       lines: data.lines,
+      creditReturns: data.creditReturns,
     });
   }, [article, data]);
 

@@ -1,5 +1,6 @@
 import { purchaseTypeMovesStock } from "@/src/config";
 import { round2 } from "@/lib/domain";
+import { toLineKind } from "@/lib/line-kinds";
 
 export type MovementArticle = {
   id: string;
@@ -52,6 +53,21 @@ export type MovementLine = {
   stockEntryPurchaseId?: string | null;
 };
 
+/** A part returned on a sales credit note (nota de crédito): it comes back into stock. */
+export type MovementCreditReturn = {
+  id: string;
+  orderId: string;
+  number: string;
+  date: string;
+  articleId: string | null;
+  ref?: string | null;
+  kind: string;
+  quantity: number;
+  unitPrice: number;
+  position: number;
+  entity: string;
+};
+
 export type StockMovement = {
   id: string;
   at: number;
@@ -96,6 +112,7 @@ export function buildStockLedger(input: {
   purchaseLines: MovementPurchaseLine[];
   orders: MovementOrder[];
   lines: MovementLine[];
+  creditReturns?: MovementCreditReturn[];
 }): StockLedger {
   const { article } = input;
   const purchases = new Map(input.purchases.map((purchase) => [purchase.id, purchase]));
@@ -157,6 +174,26 @@ export function buildStockLedger(input: {
       qtyIn: 0,
       qtyOut: line.quantity,
       price: line.unitPrice,
+      adjustment: false,
+    });
+  }
+
+  for (const item of input.creditReturns ?? []) {
+    if (toLineKind(item.kind) !== "peca" || !item.articleId || !(item.quantity > 0)) continue;
+    if (item.articleId !== article.id) continue;
+    drafts.push({
+      id: `nc-${item.id}`,
+      at: time(item.date),
+      created: time(item.date),
+      position: item.position,
+      date: item.date,
+      kind: "entrada",
+      document: `Nota de crédito ${item.number}`,
+      href: `/ordens/${item.orderId}/nota-credito`,
+      entity: item.entity,
+      qtyIn: item.quantity,
+      qtyOut: 0,
+      price: item.unitPrice,
       adjustment: false,
     });
   }

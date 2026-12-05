@@ -24,7 +24,8 @@ import {
 import { CONSUMIDOR_FINAL } from "@/lib/consumidor";
 import { purchaseTypeMovesStock } from "@/src/config";
 import { issueMoloniInvoice, issueMoloniQuote, SHEET_PAYMENTS } from "@/lib/moloni/service";
-import { issueCloudDocument } from "@/browser/src/moloni";
+import { issueCloudCreditNote, issueCloudDocument } from "@/browser/src/moloni";
+import { CREDIT_NOTE_LABEL, CREDIT_NOTE_PROVIDER, creditableLines, creditNotesFromLogs, isCreditNoteLog, planCreditNote } from "@/lib/credit-notes";
 import { readCloudUser } from "@/browser/src/cloud";
 import { dateOnly, lisbonParts, zonedDateTime } from "@/lib/format";
 import type { StockArticle, StockEntryInput, StockLink } from "@/lib/stock-entry";
@@ -450,7 +451,7 @@ function rememberLoadedDocuments(loaded: { orders: Order[]; invoiceLogs: Invoice
   for (const order of loaded.orders) {
     if (order.invoiceExternalId) continue;
     for (const log of loaded.invoiceLogs) {
-      if (log.orderId !== order.id) continue;
+      if (log.orderId !== order.id || isCreditNoteLog(log)) continue;
       try {
         const parsed = JSON.parse(log.responseJson) as { externalId?: string; documentId?: string };
         const id = parsed.externalId || parsed.documentId;
@@ -469,7 +470,7 @@ export async function rememberOfficialDocument(orderId: string, documentId: stri
   const current = await readSnapshot();
   const known = current.orders.find((item) => item.id === orderId)?.invoiceExternalId === documentId
     && current.invoiceLogs.some((log) => {
-      if (log.orderId !== orderId) return false;
+      if (log.orderId !== orderId || isCreditNoteLog(log)) return false;
       try { return String((JSON.parse(log.responseJson) as { externalId?: string }).externalId ?? "") === documentId; } catch { return false; }
     });
   if (known) return;
@@ -477,7 +478,7 @@ export async function rememberOfficialDocument(orderId: string, documentId: stri
     const order = snap.orders.find((item) => item.id === orderId);
     if (order) order.invoiceExternalId = documentId;
     const already = snap.invoiceLogs.some((log) => {
-      if (log.orderId !== orderId) return false;
+      if (log.orderId !== orderId || isCreditNoteLog(log)) return false;
       try { return String((JSON.parse(log.responseJson) as { externalId?: string }).externalId ?? "") === documentId; } catch { return false; }
     });
     if (already) return;
@@ -1227,6 +1228,121 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
     return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível gravar a fatura." };
   }
   return { ok: true as const, documentNumber: issued.documentNumber, provider: issued.providerLabel, url, warning: warning as string | null };
+}
+
+/** Lines of an invoiced obra as the invoice sent them (ordered by position, reference as on the invoice). */
+export function creditSourceLines(snap: Snapshot, orderId: string) {
+  return snap.lines
+    .filter((line) => line.orderId === orderId)
+    .map((line) => ({
+      id: line.id,
+      position: line.position,
+      kind: line.kind,
+      ref: line.ref || snap.articles.find((article) => article.id === line.articleId)?.ref || "",
+      description: line.description,
+      quantity: line.quantity,
+      unitPrice: roundPrice(line.unitPrice),
+      unitCost: line.unitCost,
+      discountPercent: line.discountPercent ?? 0,
+      vatRate: line.vatRate,
+      articleId: line.articleId,
+    }));
+}
+
+const creditPending = new Set<string>();
+
+/**
+ * Issues a credit note for lines of the obra's invoice (once; no automatic retry), stores it with the
+ * obra and puts returned parts back into stock. Labour and services do not move stock.
+ */
+export async function issueCreditNoteRecord(orderId: string, selection: Record<string, number>, reason: string) {
+  if (creditPending.has(orderId)) return { ok: false as const, error: "Já está a ser emitida uma nota de crédito para esta obra. Espera pela resposta." };
+  const snap = await readSnapshot();
+  const order = snap.orders.find((item) => item.id === orderId);
+  if (!order) return { ok: false as const, error: "Obra não encontrada." };
+  if (!order.invoiceNumber) return { ok: false as const, error: "Esta obra ainda não tem fatura." };
+  if (!cloudActive()) return { ok: false as const, error: "A nota de crédito só pode ser emitida com o programa de faturação ligado." };
+  const companyId = readCloudUser()?.companyId ?? "";
+  const notes = creditNotesFromLogs(snap.invoiceLogs, orderId);
+  const lines = creditableLines(creditSourceLines(snap, orderId), notes);
+  const plan = planCreditNote(lines, selection, reason);
+  if (!plan.ok) return plan;
+  creditPending.add(orderId);
+  try {
+    let issued;
+    try {
+      issued = await issueCloudCreditNote({
+        companyId,
+        orderNumber: order.number,
+        invoiceNumber: order.invoiceNumber,
+        invoiceDocumentId: order.invoiceExternalId ?? null,
+        knownIds: notes.map((note) => note.externalId).filter(Boolean),
+        reason: reason.trim(),
+        total: plan.total,
+        lines: plan.lines.map((line) => ({
+          index: line.index,
+          ref: line.ref,
+          kind: line.kind,
+          description: line.description,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          discountPercent: line.discountPercent,
+          vatRate: line.vatRate,
+        })),
+      });
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : "O programa de faturação recusou a nota de crédito." };
+    }
+    const noteId = uid();
+    const issuedAt = stamp();
+    let savedId = noteId;
+    try {
+      await update((draft) => {
+        const existing = draft.invoiceLogs.find((log) => isCreditNoteLog(log) && creditNotesFromLogs([log])[0]?.externalId === issued.externalId);
+        if (existing) {
+          savedId = existing.id;
+          return;
+        }
+        draft.invoiceLogs.push({
+          id: noteId,
+          orderId,
+          providerId: CREDIT_NOTE_PROVIDER,
+          providerLabel: CREDIT_NOTE_LABEL,
+          simulated: false,
+          documentNumber: issued.documentNumber,
+          requestJson: JSON.stringify({ reason: reason.trim(), selection }),
+          responseJson: JSON.stringify({
+            kind: CREDIT_NOTE_PROVIDER,
+            number: issued.documentNumber,
+            externalId: issued.externalId,
+            invoiceNumber: order.invoiceNumber,
+            invoiceExternalId: issued.invoiceExternalId,
+            reason: reason.trim(),
+            issuedAt,
+            lines: plan.lines,
+            base: issued.base,
+            vat: issued.vat,
+            total: issued.total,
+            draft: issued.draft,
+            providerLabel: issued.providerLabel,
+          }),
+          createdAt: issuedAt,
+        });
+        for (const back of plan.stockReturns) {
+          const article = draft.articles.find((item) => item.id === back.articleId);
+          if (!article) continue;
+          article.stockQty = round2(article.stockQty + back.quantity);
+          article.updatedAt = issuedAt;
+        }
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false as const, error: `A nota de crédito ${issued.documentNumber} foi emitida, mas não ficou gravada na obra (${message}). Carrega em emitir outra vez com as mesmas linhas: a mesma nota é reaproveitada, não se emite outra.` };
+    }
+    return { ok: true as const, number: issued.documentNumber, total: issued.total, noteId: savedId, stockReturned: plan.stockReturns.length };
+  } finally {
+    creditPending.delete(orderId);
+  }
 }
 
 function isImportedOrder(order: Order) {

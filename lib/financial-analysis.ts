@@ -6,6 +6,8 @@ export type AnalysisOrder = {
   invoiceIssuedAt: string | null;
   dateOut: string | null;
   updatedAt: string;
+  /** -1 for a credit note (nota de crédito) issued on a sales invoice: it subtracts from sales and IVA. */
+  sign?: 1 | -1;
   lines: Array<{ quantity: number; unitPrice: number; unitCost?: number; discountPercent?: number; vatRate: number }>;
 };
 
@@ -106,7 +108,8 @@ function salesAmounts(order: AnalysisOrder) {
     vat += amounts.vat;
     total += amounts.total;
   }
-  return { base: round2(base), vat: round2(vat), total: round2(total) };
+  const sign = order.sign === -1 ? -1 : 1;
+  return { base: sign * round2(base), vat: sign * round2(vat), total: sign * round2(total) };
 }
 
 function purchaseSign(purchase: AnalysisPurchase, quantity: number) {
@@ -134,6 +137,7 @@ function postedPurchase(purchase: AnalysisPurchase) {
  * Formula (estimativa; the accountant's declaration is official):
  *   IVA liquidado  = Σ IVA of lines on sales invoices posted in the quarter
  *                    (obra with an invoice number; date = invoiceIssuedAt, else dateOut, else updatedAt)
+ *                    − Σ IVA of credit notes issued in the quarter (sign −1)
  *   IVA dedutível  = Σ IVA of lines on posted, non-voided purchases in the quarter
  *                    (credit notes subtract; documents that do not move stock still count)
  *   IVA a pagar    = IVA liquidado − IVA dedutível
@@ -221,6 +225,7 @@ export function yearMonthTotals(
       if (!order.invoiceNumber) continue;
       const when = order.invoiceIssuedAt || order.dateOut || order.updatedAt;
       if (!inQuarter(when, startDay, endDay)) continue;
+      const sign = order.sign === -1 ? -1 : 1;
       for (const line of order.lines) {
         const amounts = lineAmounts({
           quantity: line.quantity,
@@ -229,9 +234,9 @@ export function yearMonthTotals(
           discountPercent: line.discountPercent ?? 0,
           vatRate: line.vatRate,
         });
-        revenue += amounts.total;
-        base += amounts.base;
-        margin += amounts.margin;
+        revenue += sign * amounts.total;
+        base += sign * amounts.base;
+        margin += sign * amounts.margin;
       }
     }
     const open = new Set(

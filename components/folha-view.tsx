@@ -118,6 +118,8 @@ export function FolhaView({
   quoteHref,
   invoiceNumber,
   invoiceHref,
+  creditNoteHref,
+  creditNotes = [],
   onOpenInvoice,
   onOpenReceipt,
   paid,
@@ -218,6 +220,8 @@ export function FolhaView({
   invoiceNumber?: string | null;
   invoiceHref?: string;
   onOpenInvoice?: () => void;
+  creditNoteHref?: string;
+  creditNotes?: Array<{ id: string; number: string; total: number; href: string }>;
   onOpenReceipt?: () => void;
   paid?: boolean;
   onMarkPaid?: () => void;
@@ -1106,6 +1110,20 @@ export function FolhaView({
                 Abrir fatura
               </Link>
             )
+          ) : null}
+          {invoiceNumber && creditNoteHref && allowInvoice ? (
+            <Link href={creditNoteHref} data-testid="nota-credito-botao" className="inline-flex h-10 items-center justify-center rounded-lg border border-[#b42318] bg-white text-[17px] font-medium text-[#b42318]">Nota de crédito</Link>
+          ) : null}
+          {creditNotes.length ? (
+            <div data-testid="notas-credito-obra" className="grid gap-1 rounded border border-[#eaeaf2] bg-[var(--paper)] p-1.5 text-[15px]">
+              <p className="text-[14px] font-semibold tracking-wide text-[var(--steel)] uppercase">Notas de crédito</p>
+              {creditNotes.map((note) => (
+                <Link key={note.id} href={note.href} className="flex justify-between gap-2 text-[var(--glow)]">
+                  <span>{note.number}</span>
+                  <span className="tabular-nums">−{formatEUR(note.total)}</span>
+                </Link>
+              ))}
+            </div>
           ) : null}
         </div>
       </aside>

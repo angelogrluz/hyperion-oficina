@@ -1,5 +1,5 @@
 // Moloni for one workshop. Deploy as Edge Function name: moloni.
-// Dashboard: verify JWT ON. Secrets SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are injected.
+// Dashboard: verify JWT OFF (the function checks the caller's session and membership itself). Secrets SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are injected.
 // The password is used once for the grant and is not stored. If the refresh token dies, the workshop types it again.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -48,6 +48,7 @@ Deno.serve(async (req) => {
       return json({ connected: false, status: "desligado" });
     }
     if (action === "issue") return json(await issue(admin, companyId, body));
+    if (action === "credit_note") return json(await creditNote(admin, companyId, body));
     if (action === "diagnose") {
       if (!ADMIN.has(membership.role)) return json({ error: "Só o administrador pode ver estas definições." });
       return json(await diagnose(admin, companyId, body));
@@ -89,7 +90,7 @@ const FIELD_LABELS: Record<string, string> = {
   sales_man_id: "vendedor", salesman_id: "vendedor", delivery_method_id: "método de entrega", date: "data", expiration_date: "data de vencimento", document_set_id: "série",
   customer_id: "cliente", products: "linhas", product_id: "artigo", qty: "quantidade", payments: "pagamentos",
   payment_method_id: "método de pagamento", our_reference: "referência interna", status: "estado",
-  parent_id: "categoria-mãe", short_name: "abreviatura", summary: "descrição",
+  parent_id: "categoria-mãe", associated_documents: "fatura associada", associated_id: "fatura associada", related_id: "linha da fatura", short_name: "abreviatura", summary: "descrição",
 };
 const CODE_TEXT: Record<string, string> = {
   "1": "é obrigatório",
@@ -451,6 +452,219 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
     testMode,
     demoAccount,
     externalStatus: isDraft ? "rascunho" : "final",
+    draft: isDraft,
+    reused,
+  };
+}
+
+function lisbonToday() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Lisbon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+const INVOICE_TYPES = new Set(["FT", "FR", "FS"]);
+const GET_ONE: Record<string, string> = { FT: "invoices/getOne", FR: "invoiceReceipts/getOne", FS: "simplifiedInvoices/getOne" };
+
+async function findInvoiceForCredit(token: string, companyKey: string, knownId: string, invoiceNumber: string) {
+  const parsed = parseDocumentNumber(invoiceNumber);
+  if (knownId) {
+    const one = await moloniPost(token, "documents/getOne", new URLSearchParams({ company_id: companyKey, document_id: knownId })).catch(() => ({} as Record<string, any>));
+    if (one.document_id && (!parsed.number || numberMatches(one, parsed))) return one as Record<string, any>;
+    console.log("[nc] known invoice id mismatch", knownId, setNameOf(one), String(one.number ?? ""));
+  }
+  if (!parsed.number) return null;
+  const sets = await moloniList(token, "documentSets/getAll", { company_id: companyKey }).catch(() => [] as Array<Record<string, any>>);
+  const setIds = sets.map((item) => String(item.document_set_id ?? "")).filter(Boolean);
+  for (const type of parsed.type ? [parsed.type] : ["FT", "FR"]) {
+    if (!INVOICE_TYPES.has(type) || !PDF_ENDPOINTS[type]) continue;
+    const hit = await searchDocuments(token, companyKey, type, { ...parsed, type }, setIds);
+    if (!hit?.document_id) continue;
+    const one = await moloniPost(token, "documents/getOne", new URLSearchParams({ company_id: companyKey, document_id: String(hit.document_id) })).catch(() => hit);
+    return one as Record<string, any>;
+  }
+  return null;
+}
+
+async function invoiceProducts(token: string, companyKey: string, invoice: Record<string, any>) {
+  let products = Array.isArray(invoice.products) ? invoice.products as Array<Record<string, any>> : [];
+  if (!products.length || products.some((item) => !item.document_product_id)) {
+    // documents/getOne may leave out the line ids; the typed endpoint always has them.
+    const saft = String(invoice?.document_type?.saft_code ?? "FT").toUpperCase();
+    const typed = await moloniPost(token, GET_ONE[saft] ?? "invoices/getOne", new URLSearchParams({ company_id: companyKey, document_id: String(invoice.document_id) })).catch(() => ({} as Record<string, any>));
+    if (Array.isArray(typed.products) && typed.products.length) products = typed.products;
+  }
+  return [...products].sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
+}
+
+// Credit note (nota de crédito) for lines of an issued invoice. Created as a draft, its total checked
+// against the app, then closed. Never retried automatically; a leftover draft of ours is reused or removed.
+async function creditNote(admin: Admin, companyId: string, body: Record<string, unknown>) {
+  const ready = await requireToken(admin, companyId);
+  if ("error" in ready) return ready;
+  const row = ready.data;
+  const companyKey = String(row.moloni_company_id ?? "");
+  if (!companyKey) return { error: "Escolhe a empresa em Integrações." };
+  if (!String(row.moloni_company_name ?? "").trim()) {
+    const name = await companyNameOf(ready.token, companyKey);
+    if (name) row.moloni_company_name = name;
+  }
+  const dryRun = body.dry_run === true;
+  const reason = String(body.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+  if (reason.length < 5) return { error: "Escreve o motivo da nota de crédito (é obrigatório por lei)." };
+  const lines = Array.isArray(body.lines) ? body.lines as Array<Record<string, unknown>> : [];
+  if (!lines.length) return { error: "Escolhe pelo menos uma linha a creditar." };
+  if (!lines.every((line) => Number(line.quantity ?? 0) > 0)) return { error: "Há linhas com quantidade 0. Nada foi emitido." };
+  const invoiceNumber = String(body.invoice_number ?? "").trim();
+  const orderNumber = String(body.order_number ?? "").trim();
+  const appTotal = Number(body.total ?? NaN);
+  const knownCredits = new Set((Array.isArray(body.known_ids) ? body.known_ids : []).map((id) => String(id)));
+  const invoice = await findInvoiceForCredit(ready.token, companyKey, String(body.invoice_document_id ?? "").trim(), invoiceNumber);
+  if (!invoice?.document_id) return { error: `Não encontrei a fatura ${invoiceNumber} no programa de faturação. Nada foi emitido.` };
+  const saft = String(invoice?.document_type?.saft_code ?? "").toUpperCase();
+  if (saft && !INVOICE_TYPES.has(saft)) return { error: `O documento ${invoiceNumber} não é uma fatura. Nada foi emitido.` };
+  if (Number(invoice.status ?? 0) !== 1) return { error: `A fatura ${invoiceNumber} ainda é um rascunho no programa de faturação. Só se credita uma fatura emitida.` };
+  const products = await invoiceProducts(ready.token, companyKey, invoice);
+  if (!products.length) return { error: "Não consegui ler as linhas da fatura no programa de faturação. Nada foi emitido." };
+  const taxes = await moloniList(ready.token, "taxes/getAll", { company_id: companyKey });
+  const rateOf = (taxId: unknown) => Number(taxes.find((item) => String(item.tax_id) === String(taxId))?.value ?? NaN);
+  const used = new Set<number>();
+  const planned: Array<{ product: Record<string, any>; qty: number; rate: number; taxes: Array<Record<string, any>> }> = [];
+  for (const line of lines) {
+    const index = Number(line.index ?? -1);
+    const price = Number(line.unitPrice ?? 0);
+    const ref = String(line.ref ?? "").trim().toUpperCase();
+    const description = String(line.description ?? "");
+    const samePrice = (item: Record<string, any>) => Math.abs(Number(item.price ?? NaN) - price) <= 0.001;
+    const sameLine = (item: Record<string, any>) => samePrice(item)
+      && (!ref || String(item.reference ?? "").trim().toUpperCase() === lineReference(ref, String(line.kind ?? "")) || sameText(String(item.name ?? ""), description));
+    let pick = index >= 0 && index < products.length && !used.has(index) && samePrice(products[index]) ? index : -1;
+    if (pick < 0) pick = products.findIndex((item, at) => !used.has(at) && sameLine(item));
+    if (pick < 0) pick = products.findIndex((item, at) => !used.has(at) && samePrice(item) && sameText(String(item.name ?? ""), description));
+    if (pick < 0) return { error: `Não encontrei na fatura ${invoiceNumber} a linha «${description}» (${eur(price)}). Nada foi emitido.` };
+    used.add(pick);
+    const product = products[pick];
+    const qty = Number(line.quantity);
+    if (qty > Number(product.qty ?? 0) + 1e-9) return { error: `Na linha «${description}» a fatura só tem ${String(product.qty).replace(".", ",")}. Nada foi emitido.` };
+    if (!product.document_product_id || !product.product_id) return { error: "A fatura não tem a identificação das linhas no programa de faturação. Nada foi emitido." };
+    const lineTaxes = (Array.isArray(product.taxes) ? product.taxes as Array<Record<string, any>> : []).filter((tax) => tax && tax.tax_id);
+    const rate = lineTaxes.length ? lineTaxes.reduce((sum, tax) => sum + (Number.isFinite(rateOf(tax.tax_id)) ? rateOf(tax.tax_id) : Number(tax.value ?? 0)), 0) : 0;
+    if (Math.abs(rate - Number(line.vatRate ?? rate)) > 0.001) return { error: `A taxa de IVA da linha «${description}» não bate com a fatura. Nada foi emitido.` };
+    planned.push({ product, qty, rate, taxes: lineTaxes });
+  }
+  const expected = expectedTotals(planned.map((item) => ({ quantity: item.qty, unitPrice: Number(item.product.price ?? 0), discountPercent: Number(item.product.discount ?? 0), vatRate: item.rate })));
+  if (!Number.isFinite(appTotal) || Math.abs(expected.total - appTotal) > 0.004) {
+    console.error("[nc] total mismatch (app)", JSON.stringify({ expected, appTotal }));
+    return { error: `O total a creditar (${eur(expected.total)}) não bate com o que a aplicação mostra (${Number.isFinite(appTotal) ? eur(appTotal) : "—"}). Nada foi emitido.` };
+  }
+  const invoiceDisplay = formatNumber(invoice, String(invoice.document_id));
+  const today = lisbonToday();
+  const params = new URLSearchParams();
+  params.set("company_id", companyKey);
+  params.set("date", today);
+  params.set("document_set_id", String(invoice.document_set_id ?? invoice?.document_set?.document_set_id ?? ""));
+  params.set("customer_id", String(invoice.customer_id ?? ""));
+  params.set("our_reference", orderNumber || String(invoice.our_reference ?? ""));
+  params.set("associated_documents[0][associated_id]", String(invoice.document_id));
+  params.set("associated_documents[0][value]", expected.total.toFixed(2));
+  planned.forEach((item, index) => {
+    const product = item.product;
+    params.set(`products[${index}][product_id]`, String(product.product_id));
+    params.set(`products[${index}][related_id]`, String(product.document_product_id));
+    params.set(`products[${index}][name]`, String(product.name ?? ""));
+    params.set(`products[${index}][summary]`, typeof product.summary === "string" && product.summary ? product.summary : BLANK_SUMMARY);
+    params.set(`products[${index}][qty]`, String(item.qty));
+    params.set(`products[${index}][price]`, String(product.price));
+    params.set(`products[${index}][discount]`, String(Number(product.discount ?? 0)));
+    params.set(`products[${index}][order]`, String(index));
+    if (product.exemption_reason) params.set(`products[${index}][exemption_reason]`, String(product.exemption_reason));
+    else if (!item.taxes.length || item.rate === 0) params.set(`products[${index}][exemption_reason]`, "M99");
+    item.taxes.forEach((tax, at) => {
+      params.set(`products[${index}][taxes][${at}][tax_id]`, String(tax.tax_id));
+      const rate = rateOf(tax.tax_id);
+      params.set(`products[${index}][taxes][${at}][value]`, String(Number.isFinite(rate) ? rate : Number(tax.value ?? 0)));
+      params.set(`products[${index}][taxes][${at}][order]`, String(tax.order ?? at));
+      params.set(`products[${index}][taxes][${at}][cumulative]`, String(Number(tax.cumulative ?? 0)));
+    });
+  });
+  // The reason is required by law; it prints on the credit note.
+  params.set("notes", `Motivo: ${reason}`);
+  params.set("status", "0");
+  const testMode = row.test_mode !== false;
+  const demoAccount = isDemoCompany(row);
+  const summary = {
+    company: String(row.moloni_company_name ?? ""),
+    invoice: { id: String(invoice.document_id), number: invoiceDisplay, status: Number(invoice.status ?? 0), set: String(params.get("document_set_id")) },
+    lines: planned.map((item) => ({ relatedId: String(item.product.document_product_id), reference: String(item.product.reference ?? ""), name: String(item.product.name ?? "").slice(0, 60), qty: item.qty, price: Number(item.product.price ?? 0), invoiced: Number(item.product.qty ?? 0), rate: item.rate })),
+    expected,
+  };
+  console.log("[nc] plan", JSON.stringify({ ...summary, dryRun, testMode, demoAccount }));
+  // An earlier attempt that created the document but failed before the app saved it: reuse it, never issue twice.
+  const prior = await moloniList(ready.token, "creditNotes/getAll", { company_id: companyKey, customer_id: String(invoice.customer_id ?? ""), year: today.slice(0, 4), qty: "50", offset: "0" }).catch(() => [] as Array<Record<string, any>>);
+  let documentId = "";
+  let reused = false;
+  for (const item of prior.sort((a, b) => Number(b.document_id) - Number(a.document_id)).slice(0, 10)) {
+    const id = String(item.document_id ?? "");
+    if (!id || knownCredits.has(id) || ![0, 1].includes(Number(item.status ?? -1))) continue;
+    const one = await moloniPost(ready.token, "documents/getOne", new URLSearchParams({ company_id: companyKey, document_id: id })).catch(() => item);
+    if (!linkedTo(one, String(invoice.document_id))) continue;
+    const sameTotal = Math.abs(Number(one.net_value ?? 0) - expected.total) <= 0.004;
+    const draft = Number(one.status ?? 0) === 0;
+    const recent = String(one.date ?? "").slice(0, 10) === today;
+    console.log("[nc] prior", JSON.stringify({ id, status: one.status, net: one.net_value, sameTotal, recent }));
+    if (dryRun) continue;
+    if (draft && !sameTotal) {
+      await moloniPost(ready.token, "creditNotes/delete", new URLSearchParams({ company_id: companyKey, document_id: id }));
+      console.log("[nc] deleted stale draft", id);
+    } else if (sameTotal && recent) {
+      documentId = id;
+      reused = true;
+      break;
+    }
+  }
+  if (dryRun) return { dryRun: true, ...summary, testMode, demoAccount };
+  if (!documentId) {
+    const created = await moloniPost(ready.token, "creditNotes/insert", params);
+    documentId = String(created.document_id ?? "");
+  }
+  if (!documentId) return { error: "O programa de faturação não devolveu a nota de crédito." };
+  let info = await moloniPost(ready.token, "documents/getOne", new URLSearchParams({ company_id: companyKey, document_id: documentId })).catch(() => ({} as Record<string, any>));
+  const documentTotal = Number(info.net_value ?? NaN);
+  console.error("[prod] nc totals", JSON.stringify({ documentId, expected, program: { net: info.net_value, gross: info.gross_value, taxes: info.taxes_value }, status: info.status }));
+  if (!Number.isFinite(documentTotal) || Math.abs(documentTotal - expected.total) > 0.004) {
+    const stillDraft = Number(info.status ?? 0) === 0;
+    if (stillDraft) {
+      await moloniPost(ready.token, "creditNotes/delete", new URLSearchParams({ company_id: companyKey, document_id: documentId })).catch((error) => {
+        console.error("[prod] nc draft delete failed", error instanceof Error ? error.message : String(error));
+      });
+    }
+    return {
+      error: Number.isFinite(documentTotal)
+        ? `O programa de faturação calculou ${eur(documentTotal)} e a aplicação ${eur(expected.total)}. A nota de crédito não foi emitida${stillDraft ? " (o rascunho foi apagado)" : ""}.`
+        : "Não consegui confirmar o total da nota de crédito no programa de faturação. Não foi emitida.",
+    };
+  }
+  if (!testMode && Number(info.status ?? 0) === 0) {
+    const close = new URLSearchParams(params);
+    close.set("document_id", documentId);
+    close.set("status", "1");
+    await moloniPost(ready.token, "creditNotes/update", close);
+    info = await moloniPost(ready.token, "documents/getOne", new URLSearchParams({ company_id: companyKey, document_id: documentId })).catch(() => info);
+  }
+  const isDraft = Number(info.status ?? (testMode ? 0 : 1)) === 0;
+  const number = `${demoAccount ? "Teste " : ""}${formatNumber(info, documentId)}`;
+  console.log("[nc] done", JSON.stringify({ documentId, number, reused, isDraft, testMode, demoAccount, invoice: invoiceDisplay }));
+  return {
+    documentNumber: number,
+    externalId: documentId,
+    invoiceExternalId: String(invoice.document_id),
+    invoiceNumber: invoiceDisplay,
+    base: expected.base,
+    vat: expected.vat,
+    total: expected.total,
+    date: today,
+    company: String(row.moloni_company_name ?? ""),
+    providerLabel: demoAccount ? "Conta de teste" : testMode ? "Rascunho de teste" : "Nota de crédito certificada",
+    testMode,
+    demoAccount,
     draft: isDraft,
     reused,
   };

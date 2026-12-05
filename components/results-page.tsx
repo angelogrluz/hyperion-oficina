@@ -6,7 +6,7 @@ import { currentQuarter, quarterTotals, yearMonthTotals } from "@/lib/financial-
 import { formatEUR } from "@/lib/format";
 import { readCompanySettings, subscribeCompanySettings } from "@/lib/company-settings";
 
-type Order = { status: string; invoiceNumber: string | null; invoiceIssuedAt: string | null; dateOut: string | null; updatedAt: string; lines: Array<{ quantity: number; unitPrice: number; unitCost?: number; discountPercent?: number; vatRate: number }> };
+type Order = { status: string; sign?: 1 | -1; invoiceNumber: string | null; invoiceIssuedAt: string | null; dateOut: string | null; updatedAt: string; lines: Array<{ quantity: number; unitPrice: number; unitCost?: number; discountPercent?: number; vatRate: number }> };
 type Purchase = { id: string; date: string; voided: boolean; documentType?: string; countsForVat?: boolean };
 type PurchaseLine = { purchaseId: string; quantity: number; cost: number; vatRate: number };
 

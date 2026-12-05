@@ -31,11 +31,20 @@ export type SearchableQuote = {
   vehicleId: string;
 };
 
+export type SearchableCreditNote = {
+  id: string;
+  orderId: string;
+  number: string;
+  invoiceNumber: string;
+  total?: number;
+};
+
 export type SearchCatalog = {
   clients: SearchableClient[];
   vehicles: Array<SearchableVehicle & { id: string; brand?: string; model?: string }>;
   orders: SearchableOrder[];
   quotes?: SearchableQuote[];
+  creditNotes?: SearchableCreditNote[];
 };
 
 export const SEARCH_GROUP_LABELS: Record<SearchGroup, string> = {
@@ -140,6 +149,20 @@ export function searchWorkshop(catalog: SearchCatalog, query: string, limitPerGr
       title: quote.number,
       detail: ["Orçamento", clientName(catalog.clients, quote.clientId)].filter(Boolean).join(" · "),
       score: Math.max(1, score - 5),
+    });
+  }
+
+  for (const note of catalog.creditNotes ?? []) {
+    const score = scoreDocumentNumber(note.number, typed);
+    if (!score) continue;
+    const order = catalog.orders.find((item) => item.id === note.orderId);
+    invoices.push({
+      group: "faturas",
+      id: `nc:${note.id}`,
+      href: `/ordens/${note.orderId}/nota-credito/${note.id}`,
+      title: note.number,
+      detail: ["Nota de crédito", note.invoiceNumber ? `fatura ${note.invoiceNumber}` : "", order?.number, order ? clientName(catalog.clients, order.clientId) : ""].filter(Boolean).join(" · "),
+      score: Math.max(1, score - 2),
     });
   }
 

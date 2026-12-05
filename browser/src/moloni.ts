@@ -141,6 +141,66 @@ export async function issueCloudDocument(input: {
   };
 }
 
+export type CloudCreditNote = {
+  documentNumber: string;
+  externalId: string;
+  invoiceExternalId: string;
+  invoiceNumber: string;
+  base: number;
+  vat: number;
+  total: number;
+  date: string;
+  providerLabel: string;
+  draft: boolean;
+  reused: boolean;
+  demoAccount?: boolean;
+};
+
+/**
+ * Issues a credit note in the invoicing program for lines of an issued invoice. Called once per click:
+ * there is no automatic retry (a lost answer is recovered by the function on the next attempt).
+ */
+export async function issueCloudCreditNote(input: {
+  companyId: string;
+  orderNumber: string;
+  invoiceNumber: string;
+  invoiceDocumentId?: string | null;
+  knownIds: string[];
+  reason: string;
+  total: number;
+  lines: Array<{ index: number; ref: string; kind: string; description: string; quantity: number; unitPrice: number; discountPercent: number; vatRate: number }>;
+}): Promise<CloudCreditNote> {
+  const db = supabase();
+  if (!db || !input.companyId) throw new Error("Sem sessão na nuvem. Entra outra vez.");
+  const status = await recentStatus(input.companyId);
+  if (!status.connected) throw new Error("O programa de faturação não está ligado. Liga-o em Definições › Integrações.");
+  let result: { data: unknown; error: unknown };
+  try {
+    result = await Promise.race([
+      db.functions.invoke("moloni", {
+        body: {
+          action: "credit_note",
+          company_id: input.companyId,
+          order_number: input.orderNumber,
+          invoice_number: input.invoiceNumber,
+          invoice_document_id: input.invoiceDocumentId || undefined,
+          known_ids: input.knownIds,
+          reason: input.reason,
+          total: input.total,
+          lines: input.lines,
+        },
+      }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 90_000)),
+    ]) as { data: unknown; error: unknown };
+  } catch {
+    throw new Error("O programa de faturação não respondeu a tempo. Confirma nas notas de crédito da obra antes de tentar outra vez.");
+  }
+  if (result.error) throw new Error("Não foi possível falar com o programa de faturação. Nada foi gravado na obra.");
+  const payload = result.data as (CloudCreditNote & { error?: string }) | null;
+  if (!payload || payload.error || !payload.documentNumber) throw new Error(generic(payload?.error || "O programa de faturação recusou a nota de crédito."));
+  return payload;
+}
+
 export async function officialDocumentPdf(input: {
   companyId: string;
   number: string;

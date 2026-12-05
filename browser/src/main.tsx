@@ -45,12 +45,15 @@ import { resolveLineIdentity } from "@/lib/line-ref";
 import { jobPresentation, orderTotal, shellTotals } from "@/lib/job-status";
 import { currentUser } from "@/lib/user-settings";
 import { officialDocumentPdf, openDocumentUrl } from "@/browser/src/moloni";
-import { rememberOfficialDocument } from "@/browser/src/store";
+import { creditSourceLines, issueCreditNoteRecord, rememberOfficialDocument } from "@/browser/src/store";
+import { CreditNoteForm } from "@/components/credit-note-form";
+import { creditableLines, creditNotesForAnalysis, creditNotesFromLogs, type CreditNote } from "@/lib/credit-notes";
+import { can } from "@/lib/user-settings";
 import { readSession } from "./shims/auth";
 import { bootCloud, cloudConfigured, readCloudUser, signOut, subscribeCloud } from "./cloud";
 import { saveClient, saveVehicle } from "./shims/records";
 import { clearWorkshopCache } from "@/lib/browser-cache";
-import { readSnapshot, resetDemo, subscribeSnapshot, type Snapshot } from "./store";
+import { readSnapshot, resetDemo, subscribeSnapshot, type Order, type Snapshot } from "./store";
 import { AppUpdates } from "./updates";
 import "./styles.css";
 
@@ -123,6 +126,7 @@ function Frame({ children }: { children: ReactNode }) {
       problem: order.problem, clientId: order.clientId, vehicleId: order.vehicleId,
     })),
     quotes: snap.quotes.map((quote) => ({ id: quote.id, number: quote.number, problem: quote.problem, clientId: quote.clientId, vehicleId: quote.vehicleId })),
+    creditNotes: creditNotesFromLogs(snap.invoiceLogs).map((note) => ({ id: note.id, orderId: note.orderId, number: note.number, invoiceNumber: note.invoiceNumber, total: note.total })),
   };
   return (
     <GlobalSearchProvider catalog={catalog}>
@@ -148,6 +152,13 @@ function DocumentLists({ kind }: { kind: "faturas" | "recibos" | "orcamentos" })
     : snap.orders
       .filter((order) => kind === "recibos" ? Boolean(order.paidAt) : Boolean(order.invoiceNumber))
       .map((order) => ({ id: order.id, href: `/ordens/${order.id}/${kind === "recibos" ? "recibo" : "fatura"}`, number: kind === "recibos" ? order.invoiceNumber ?? order.number : order.invoiceNumber ?? order.number, detail: order.problem || order.number, when: order.invoiceIssuedAt || order.dateIn }))
+      .concat(kind === "faturas" ? creditNotesFromLogs(snap.invoiceLogs).map((note) => ({
+        id: `nc:${note.id}`,
+        href: `/ordens/${note.orderId}/nota-credito/${note.id}`,
+        number: note.number,
+        detail: `Nota de crédito da fatura ${note.invoiceNumber} · −${formatEUR(note.total)} · ${note.reason}`,
+        when: note.issuedAt,
+      })) : [])
       .sort((a, b) => newestFirst(a.when, b.when, a.number, b.number));
   return (
     <section className="grid gap-3">
@@ -334,6 +345,8 @@ function OrderScreen() {
       quoteUrl={order.quoteUrl ?? null}
       invoiceUrl={order.invoiceUrl ?? null}
       documentLookup={documentLookup(order)}
+      creditNoteHref={order.invoiceNumber && documentLookup(order) ? `/ordens/${order.id}/nota-credito` : undefined}
+      creditNotes={creditNotesFromLogs(snap.invoiceLogs, order.id).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` }))}
       initial={{
         clientId: order.clientId ?? "",
         vehicleId: order.vehicleId ?? "",
@@ -572,6 +585,22 @@ function Movements() {
           position: line.position,
           stockEntryPurchaseId: line.stockEntry?.purchaseId ?? null,
         })),
+        creditReturns: creditNotesFromLogs(snap.invoiceLogs).flatMap((note) => note.lines.map((line) => ({
+          id: `${note.id}-${line.lineId}`,
+          orderId: note.orderId,
+          number: note.number,
+          date: note.issuedAt,
+          articleId: line.articleId,
+          ref: line.ref,
+          kind: line.kind,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          position: line.index,
+          entity: (() => {
+            const order = snap.orders.find((item) => item.id === note.orderId);
+            return [order?.clientId ? clients.get(order.clientId) ?? "" : "", order?.vehicleId ? vehicles.get(order.vehicleId) ?? "" : ""].filter(Boolean).join(" · ");
+          })(),
+        }))),
       }}
     />
   );
@@ -657,7 +686,7 @@ function documentLookup(order: OfficialOrder) {
 
 const OFFICIAL_FAILED = "Não foi possível abrir a fatura oficial. O programa de faturação pode estar indisponível. Tenta outra vez daqui a pouco.";
 
-function useOfficialDocument(order: (OfficialOrder & { id: string }) | undefined, kind: "fatura" | "recibo", enabled: boolean) {
+function useOfficialDocument(order: (OfficialOrder & { id: string }) | undefined, kind: "fatura" | "recibo", enabled: boolean, remember = true) {
   const lookup = order && enabled ? documentLookup(order) : null;
   const [phase, setPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [url, setUrl] = useState("");
@@ -684,7 +713,7 @@ function useOfficialDocument(order: (OfficialOrder & { id: string }) | undefined
     }).then((result) => {
       if (!alive) return;
       if (result.found && result.url) {
-        if (result.documentId) void rememberOfficialDocument(order.id, result.documentId, result.documentType ?? "", lookup.number);
+        if (result.documentId && remember) void rememberOfficialDocument(order.id, result.documentId, result.documentType ?? "", lookup.number);
         setUrl(result.url);
         setPhase("ready");
       } else setPhase("failed");
@@ -694,18 +723,26 @@ function useOfficialDocument(order: (OfficialOrder & { id: string }) | undefined
   return { lookup, phase, url, retry: () => setAttempt((value) => value + 1) };
 }
 
-function OfficialDocumentView({ kind }: { kind: "fatura" | "recibo" }) {
-  const { id } = useParams();
+function creditNoteDocument(order: Order | undefined, note: CreditNote | undefined) {
+  // The credit note's own number and id; never remembered as the obra's invoice.
+  if (!order || !note) return undefined;
+  return { ...order, invoiceNumber: note.number, invoiceExternalId: note.externalId || null, invoiceProvider: "Nota de crédito", invoiceSimulated: false, invoiceUrl: null, originalDocumentUrl: null };
+}
+
+function OfficialDocumentView({ kind, creditNote = false }: { kind: "fatura" | "recibo"; creditNote?: boolean }) {
+  const { id, noteId } = useParams();
   const params = useSearchParams();
   const snap = useSnap();
   const imprimir = params.get("imprimir") === "1";
-  const order = snap?.orders.find((item) => item.id === id);
+  const invoiceOrder = snap?.orders.find((item) => item.id === id);
+  const note = creditNote && snap && id ? creditNotesFromLogs(snap.invoiceLogs, id).find((item) => item.id === noteId) : undefined;
+  const order = creditNote ? creditNoteDocument(invoiceOrder, note) : invoiceOrder;
   const importedOrder = ["importado", "keymaster"].includes((order?.invoiceProvider ?? "").toLowerCase());
   const receiptBlocked = kind === "recibo" && order && !order.paidAt && !importedOrder;
-  const official = useOfficialDocument(order, kind, Boolean(order?.invoiceNumber) && !receiptBlocked);
+  const official = useOfficialDocument(order, kind, Boolean(order?.invoiceNumber) && !receiptBlocked, !creditNote);
   const frame = useRef<HTMLIFrameElement | null>(null);
   const printed = useRef(false);
-  const label = kind === "recibo" ? "recibo" : "fatura";
+  const label = creditNote ? "nota de crédito" : kind === "recibo" ? "recibo" : "fatura";
   function printOfficial() {
     const target = frame.current?.contentWindow;
     if (target && official.url.startsWith("blob:")) {
@@ -715,7 +752,7 @@ function OfficialDocumentView({ kind }: { kind: "fatura" | "recibo" }) {
   }
   if (!snap || !id) return null;
   if (!order) return <p className="p-6">Documento não encontrado.</p>;
-  const back = <Link href={`/ordens/${order.id}`} className="text-sm font-medium text-[var(--glow)]">Voltar à folha</Link>;
+  const back = <Link href={creditNote ? `/ordens/${order.id}/nota-credito` : `/ordens/${order.id}`} className="text-[16px] font-medium text-[var(--glow)]">{creditNote ? "Voltar às notas de crédito" : "Voltar à folha"}</Link>;
   const message = (text: string, retry?: () => void) => (
     <main className="grid min-h-screen place-items-center bg-[var(--paper)] px-6 text-center">
       <div className="max-w-lg">
@@ -733,14 +770,14 @@ function OfficialDocumentView({ kind }: { kind: "fatura" | "recibo" }) {
       <main className="grid min-h-screen place-items-center bg-[var(--paper)] px-6 text-center">
         <div>
           <span className="mx-auto mb-3 block size-8 animate-spin rounded-full border-4 border-[var(--glow)] border-t-transparent" aria-hidden="true" />
-          <p className="text-[18px] font-semibold">A obter {kind === "recibo" ? "o recibo oficial" : "a fatura oficial"} {order.invoiceNumber}…</p>
+          <p className="text-[18px] font-semibold">A obter {creditNote ? "a nota de crédito oficial" : kind === "recibo" ? "o recibo oficial" : "a fatura oficial"} {order.invoiceNumber}…</p>
           <p className="mt-4">{back}</p>
         </div>
       </main>
     );
   }
   if (official.phase === "failed") {
-    return message(kind === "recibo" ? OFFICIAL_FAILED.replace("a fatura oficial", "o recibo oficial") : OFFICIAL_FAILED, official.retry);
+    return message(creditNote ? OFFICIAL_FAILED.replace("a fatura oficial", "a nota de crédito oficial") : kind === "recibo" ? OFFICIAL_FAILED.replace("a fatura oficial", "o recibo oficial") : OFFICIAL_FAILED, official.retry);
   }
   return (
     <main className="flex min-h-screen flex-col bg-stone-200">
@@ -770,6 +807,37 @@ function OfficialDocumentView({ kind }: { kind: "fatura" | "recibo" }) {
         </div>
       )}
     </main>
+  );
+}
+
+function CreditNoteScreen() {
+  const { id } = useParams();
+  const snap = useSnap();
+  if (!snap || !id) return null;
+  const order = snap.orders.find((item) => item.id === id);
+  if (!order) return <p className="p-6 text-[18px]">Obra não encontrada.</p>;
+  const notes = creditNotesFromLogs(snap.invoiceLogs, order.id);
+  const lines = creditableLines(creditSourceLines(snap, order.id), notes);
+  const blockedReason = !order.invoiceNumber
+    ? "Esta obra ainda não tem fatura."
+    : !documentLookup(order)
+      ? "Esta fatura foi simulada sem programa de faturação ligado: não se pode emitir nota de crédito."
+      : !cloudConfigured()
+        ? "A nota de crédito só pode ser emitida com o programa de faturação ligado."
+        : !can("faturacao.faturar")
+          ? "Não tens permissão para emitir documentos de faturação."
+          : null;
+  return (
+    <CreditNoteForm
+      orderNumber={order.number}
+      invoiceNumber={order.invoiceNumber ?? "—"}
+      orderHref={`/ordens/${order.id}`}
+      lines={lines}
+      notes={notes}
+      noteHref={(noteId) => `/ordens/${order.id}/nota-credito/${noteId}`}
+      blockedReason={blockedReason}
+      onIssue={(selection, reason) => issueCreditNoteRecord(order.id, selection, reason)}
+    />
   );
 }
 
@@ -965,7 +1033,7 @@ function ResultsScreen() {
         dateOut: order.dateOut,
         updatedAt: order.updatedAt,
         lines: snap.lines.filter((line) => line.orderId === order.id).map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice, unitCost: line.unitCost, discountPercent: line.discountPercent, vatRate: line.vatRate })),
-      }))}
+      })).concat(creditNotesForAnalysis(creditNotesFromLogs(snap.invoiceLogs)))}
       purchases={snap.purchases.map((purchase) => ({ id: purchase.id, date: purchase.date, voided: purchase.voided, documentType: purchase.documentType }))}
       purchaseLines={snap.purchaseLines.map((line) => ({ purchaseId: line.purchaseId, quantity: line.quantity, cost: line.cost, vatRate: line.vatRate }))}
     />
@@ -985,6 +1053,7 @@ function ClientScreen() {
     total: invoiceTotal(snap.lines.filter((line) => line.orderId === order.id).map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice, discountPercent: line.discountPercent, vatRate: line.vatRate }))),
     paid: Boolean(order.paidAt),
     plate: snap.vehicles.find((vehicle) => vehicle.id === order.vehicleId)?.plate ?? "",
+    creditNotes: creditNotesFromLogs(snap.invoiceLogs, order.id).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` })),
   }));
   return <ClientAccount client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email }} invoices={invoices} />;
 }
@@ -1065,6 +1134,8 @@ function WorkshopRoutes({ location }: { location?: Location }) {
       <Route path="/ordens/:id/orcamento" element={<Gate><BillingView kind="orcamento" /></Gate>} />
       <Route path="/ordens/:id/fatura" element={<Gate><BillingView kind="fatura" /></Gate>} />
       <Route path="/ordens/:id/recibo" element={<Gate><BillingView kind="recibo" /></Gate>} />
+      <Route path="/ordens/:id/nota-credito" element={<Frame><CreditNoteScreen /></Frame>} />
+      <Route path="/ordens/:id/nota-credito/:noteId" element={<Gate><OfficialDocumentView kind="fatura" creditNote /></Gate>} />
       <Route path="/ordens/:id" element={<Frame><OrderScreen /></Frame>} />
       <Route path="/clientes" element={<Frame><Clients /></Frame>} />
       <Route path="/clientes/novo" element={<Frame><NewClient /></Frame>} />

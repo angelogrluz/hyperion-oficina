@@ -4,6 +4,7 @@ import { useState } from "react";
 import { lineAmounts, round2 } from "@/lib/domain";
 import { formatEUR, formatMediumDate } from "@/lib/format";
 import { workshopPath } from "@/lib/workshop-slug";
+import { netInvoiceTotal } from "@/lib/credit-notes";
 
 type Invoice = {
   id: string;
@@ -12,7 +13,13 @@ type Invoice = {
   total: number;
   paid: boolean;
   plate: string;
+  /** Credit notes issued on this invoice; they lower what is still owed. */
+  creditNotes?: Array<{ id: string; number: string; total: number; href: string }>;
 };
+
+function owed(invoice: Invoice) {
+  return invoice.paid ? 0 : netInvoiceTotal(invoice.total, invoice.creditNotes ?? []);
+}
 
 function shareText(invoice: Invoice, kind: "fatura" | "recibo") {
   const title = kind === "fatura" ? "2.ª via da fatura" : "2.ª via do recibo";
@@ -22,7 +29,7 @@ function shareText(invoice: Invoice, kind: "fatura" | "recibo") {
 export function ClientAccount({ client, invoices }: { client: { id: string; name: string; nif: string; phone: string; email: string }; invoices: Invoice[] }) {
   const [openOnly, setOpenOnly] = useState(false);
   const rows = invoices.filter((invoice) => !openOnly || !invoice.paid);
-  const due = round2(invoices.filter((invoice) => !invoice.paid).reduce((sum, invoice) => sum + invoice.total, 0));
+  const due = round2(invoices.reduce((sum, invoice) => sum + owed(invoice), 0));
   return (
     <div className="grid gap-4">
       <div>
@@ -59,10 +66,14 @@ export function ClientAccount({ client, invoices }: { client: { id: string; name
               return (
                 <tr key={invoice.id} data-testid="conta-linha" className="border-t border-[#eaeaf2]">
                   <td className="px-3 py-2">{formatMediumDate(new Date(invoice.issuedAt))}</td>
-                  <td className="px-3 py-2">{invoice.number}<span className="block text-[13px] text-[var(--steel)]">{invoice.plate}</span></td>
+                  <td className="px-3 py-2">{invoice.number}<span className="block text-[13px] text-[var(--steel)]">{invoice.plate}</span>
+                    {(invoice.creditNotes ?? []).map((note) => (
+                      <a key={note.id} data-testid="conta-nota-credito" href={workshopPath(note.href)} className="block text-[14px] text-[#b42318]">Nota de crédito {note.number} · −{formatEUR(note.total)}</a>
+                    ))}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatEUR(invoice.total)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{invoice.paid ? formatEUR(invoice.total) : "—"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{invoice.paid ? formatEUR(0) : formatEUR(invoice.total)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatEUR(owed(invoice))}</td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-2 text-[14px]">
                       <a className="rounded border border-[var(--glow)] px-2 py-1 text-[var(--glow)]" href={workshopPath(`/ordens/${invoice.id}/fatura?imprimir=1`)}>Imprimir fatura</a>
