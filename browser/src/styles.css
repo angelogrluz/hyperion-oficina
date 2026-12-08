@@ -1,5 +1,6 @@
 @import "../../app/globals.css";
 @import "../../app/home-look.css";
+@import "../../app/obra-look.css";
 @source "../../components";
 @source "../../app";
 @source ".";

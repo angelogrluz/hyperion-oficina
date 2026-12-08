@@ -1,0 +1,492 @@
+/* OficinaPlan — look of the obra sheet (approved after7), the default look, no flag. Same palette as app/globals.css.
+   */
+:root {
+  --op-radius: 18px;
+  --op-radius-sm: 12px;
+  --op-shadow: 0 1px 2px rgba(19, 27, 36, 0.04), 0 10px 28px -14px rgba(19, 27, 36, 0.18);
+  --op-shadow-soft: 0 1px 2px rgba(19, 27, 36, 0.05), 0 4px 14px -8px rgba(19, 27, 36, 0.14);
+  --op-hairline: #e4e9ee;
+  --op-zebra: #f8fafb;
+  --op-hover: #eef4fa;
+}
+/* ---------- Obra screen ---------- */
+/* Sheet header strip: one soft rounded card instead of boxed segments */
+header.sticky .bg-\[\#e4e6ea\] {
+  background: #fff !important;
+  gap: 0 !important;
+  margin: 8px 12px 0;
+  padding: 4px !important;
+  border: 1px solid var(--op-hairline);
+  border-radius: 16px;
+  box-shadow: var(--op-shadow-soft) !important;
+  height: 60px;
+}
+header.sticky .bg-\[\#e4e6ea\] > * {
+  background: transparent !important;
+  border-right: 1px solid var(--op-hairline);
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+}
+header.sticky .bg-\[\#e4e6ea\] > *:last-child { border-right: 0; }
+header.sticky .bg-\[\#e4e6ea\] .uppercase { font-size: 14px; letter-spacing: 0.06em; }
+/* Main sheet and right aside as soft cards */
+main .grid.pb-16 > .min-w-0.bg-white {
+  border: 1px solid var(--op-hairline);
+  border-radius: var(--op-radius);
+  box-shadow: var(--op-shadow);
+  overflow: hidden;
+}
+main aside > div {
+  border-color: var(--op-hairline) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--op-shadow-soft);
+  padding: 14px !important;
+}
+main aside > div.border-\[var\(--glow\)\] {
+  border-color: #c9dcee !important;
+  background: linear-gradient(180deg, #ffffff, #f7fbfe);
+}
+/* Lines table: light header, hairline rows, zebra, no coloured blocks */
+[data-testid="sheet-table"] { border-collapse: separate; border-spacing: 0; }
+[data-testid="sheet-table"] thead th {
+  background: #f4f7fa !important;
+  color: var(--steel-blue) !important;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  padding-top: 12px !important;
+  padding-bottom: 12px !important;
+  border-bottom: 1px solid var(--op-hairline);
+}
+[data-testid="sheet-table"] tbody td {
+  border-bottom: 1px solid var(--op-hairline) !important;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+}
+[data-testid="sheet-table"] tbody tr:nth-child(even) td { background-color: var(--op-zebra); }
+[data-testid="sheet-table"] tbody tr:hover td { background-color: var(--op-hover); }
+[data-testid="sheet-table"] tbody td.bg-\[\#d7ebf8\] { background-color: #eef5fb !important; }
+[data-testid="sheet-table"] tbody td.bg-\[\#f6b26b\] { background-color: #fdf1e3 !important; }
+[data-testid="sheet-table"] tbody td.bg-\[\#e1e2e5\] { background-color: #f4f6f8 !important; }
+[data-testid="sheet-table"] input,
+[data-testid="sheet-table"] textarea { background: transparent !important; }
+/* Inputs, selects, buttons */
+main textarea,
+main select,
+main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+  border-radius: 12px;
+}
+main [data-slot="button"],
+main aside a.inline-flex,
+main summary[data-testid="imprimir-menu"] {
+  border-radius: 12px !important;
+}
+main aside [data-slot="button"].bg-\[var\(--glow\)\],
+main aside a.bg-\[var\(--glow\)\] {
+  box-shadow: 0 1px 2px rgba(30, 90, 138, 0.25);
+}
+/* Waiting selector under «Técnico» */
+.op-field-label {
+  font-size: 16px;
+  color: var(--steel);
+}
+.op-waiting { padding-top: 12px; border-top: 1px solid var(--op-hairline); }
+/* ---------- Obra: refinement pass ---------- */
+/* Lines table header: no grey block, quiet uppercase labels with a hairline */
+[data-testid="sheet-table"] thead th {
+  background: #fff !important;
+  color: var(--steel) !important;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-bottom: 2px solid #e1e8ef;
+}
+[data-testid="sheet-table"] tbody td { border-bottom: 1px solid #edf1f4 !important; }
+/* Quantity column tint: warm, very light */
+[data-testid="sheet-table"] td.bg-\[\#f6b26b\] { background-color: #fbf3e6 !important; }
+[data-testid="sheet-table"] tr.border-t td.bg-\[\#f6b26b\] { background-color: #fbf3e6 !important; }
+/* Totals row */
+[data-testid="sheet-table"] tbody tr:last-child td { border-top: 1px solid #e1e8ef; }
+[data-testid="sheet-table"] td.bg-\[\#e1e2e5\] { background-color: #eef4fa !important; color: var(--glow-deep); }
+/* Selects and inputs: consistent soft outline */
+main select,
+main textarea {
+  border: 1px solid #d9e0e7 !important;
+  border-radius: 12px !important;
+  background-color: #fff;
+}
+main select:focus-visible,
+main textarea:focus-visible { outline: 2px solid var(--glow); outline-offset: 1px; }
+/* Cells inside the lines table stay borderless (the row hairlines do the separating). */
+[data-testid="sheet-table"] select,
+[data-testid="sheet-table"] textarea,
+[data-testid="sheet-table"] input {
+  border-color: transparent !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+[data-testid="sheet-table"] select:hover,
+[data-testid="sheet-table"] textarea:hover,
+[data-testid="sheet-table"] input:hover { background-color: rgba(66, 138, 200, 0.06) !important; }
+[data-testid="sheet-table"] select:focus,
+[data-testid="sheet-table"] textarea:focus,
+[data-testid="sheet-table"] input:focus { border-color: var(--glow) !important; background-color: #fff !important; }
+/* =====================================================================
+   Round 2 (Angelo, t457u)
+   ===================================================================== */
+/* ---------- 1. Obra: action buttons back at the BOTTOM of the right panel ----------
+   Before a3043d5 the right panel was: Técnico → Matrícula/viatura → ações.
+   a3043d5 moved «ações» to the top. Redesign restores the old order with CSS order only. */
+main .grid.pb-16 > aside {
+  position: sticky;
+  top: 6.5rem;
+  height: calc(100dvh - 6.5rem - 48px - 14px); /* stop above the fixed bottom bar (h-12) */
+  max-height: none !important;
+  overflow: hidden !important;
+  gap: 12px;
+}
+main .grid.pb-16 > aside > div { order: 2; flex: 0 0 auto; }
+main .grid.pb-16 > aside > div.border-\[\#eaeaf2\]:not([data-testid]) {
+  order: 3;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+main .grid.pb-16 > aside > [data-testid="acoes-obra"] {
+  order: 4;
+  max-height: none !important;
+  overflow: visible !important;
+  gap: 10px !important;
+  padding: 14px !important;
+}
+main [data-testid="acoes-obra"] button,
+main [data-testid="acoes-obra"] a.inline-flex {
+  min-height: 46px;
+  font-size: 18px !important;
+  font-weight: 600;
+  transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+}
+/* Solid blue buttons */
+main [data-testid="acoes-obra"] .bg-\[var\(--glow\)\] {
+  background-image: linear-gradient(180deg, #4f97d3 0%, #3a7fb8 55%, #2f6fa6 100%) !important;
+  border: 1px solid #2c689b !important;
+  color: #fff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(19, 27, 36, 0.12), 0 6px 14px -6px rgba(30, 90, 138, 0.55) !important;
+}
+/* Outline buttons */
+main [data-testid="acoes-obra"] a.border-\[var\(--glow\)\],
+main [data-testid="acoes-obra"] button.border-\[var\(--glow\)\] {
+  background-image: linear-gradient(180deg, #ffffff 0%, #f3f8fc 100%) !important;
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(19, 27, 36, 0.06), 0 4px 10px -6px rgba(30, 90, 138, 0.35) !important;
+}
+/* Approval trio */
+main [data-testid="acoes-obra"] .grid-cols-3 > button {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 2px rgba(19, 27, 36, 0.08), 0 4px 10px -6px rgba(19, 27, 36, 0.25);
+  font-size: 16px !important;
+}
+main button:hover:not(:disabled),
+main a.inline-flex:hover { filter: brightness(1.03); transform: translateY(-1px); }
+main button:active:not(:disabled),
+main a.inline-flex:active {
+  transform: translateY(1px) !important;
+  box-shadow: inset 0 2px 4px rgba(19, 27, 36, 0.22) !important;
+}
+/* Vehicle card keeps its natural height (no inner scroll that clipped the specs);
+   the whole right panel scrolls if needed, while the actions stay pinned at the bottom. */
+main .grid.pb-16 > aside {
+  height: calc(100dvh - 141px - 48px - 12px);
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  padding-bottom: 0;
+}
+main .grid.pb-16 > aside > div.border-\[\#eaeaf2\]:not([data-testid]) {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+main .grid.pb-16 > aside > [data-testid="acoes-obra"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: #fff;
+}
+/* Let the last vehicle specs scroll clear of the pinned actions card. */
+main .grid.pb-16 > aside > div.border-\[\#eaeaf2\]:not([data-testid]) { margin-bottom: 290px; }
+/* =====================================================================
+   Round 5 (Angelo, pt463u): obra sheet with a LONG list of lines.
+   Same language as the approved home: one rounded block (header strip + rows) with hairline separators,
+   quiet colours, large figures, and numeric columns whose right edges line up (header and cells share one right padding).
+   ===================================================================== */
+div:has(> [data-testid="sheet-table"]) {
+  margin: 10px 2px 6px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px #e3e9ee,
+    0 1px 1px rgba(19, 27, 36, 0.03),
+    0 2px 6px -2px rgba(19, 27, 36, 0.08),
+    0 10px 22px -16px rgba(19, 27, 36, 0.22);
+}
+[data-testid="sheet-table"] { --sh-pad: 14px; table-layout: fixed; }
+/* Column widths (default view, 10 columns): wider numeric columns so nothing is cut */
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(1) { width: 44px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(2) { width: 150px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(4) { width: 150px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(5) { width: 84px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(6) { width: 92px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(7) { width: 124px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(8) { width: 96px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(9) { width: 140px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(10) { width: 48px !important; }
+/* Header strip inside the block */
+[data-testid="sheet-table"] thead th {
+  background: #f5f8fa !important;
+  padding: 14px 10px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--steel) !important;
+  border-bottom: 1px solid #e3e9ee !important;
+}
+[data-testid="sheet-table"] thead th:first-child { border-top-left-radius: 14px; }
+[data-testid="sheet-table"] thead th:last-child { border-top-right-radius: 14px; }
+[data-testid="sheet-table"] thead th.text-right { padding-right: var(--sh-pad) !important; letter-spacing: 0.08em; }
+/* Rows: roomy, hairlines, zebra, hover, nothing coloured except two very light column tints */
+[data-testid="sheet-table"] tbody td { padding-top: 7px !important; padding-bottom: 7px !important; height: 54px; vertical-align: middle; font-size: 18px; border-bottom: 1px solid #e8edf1 !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:nth-child(even) td { background-color: #f8fafb; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:hover td { background-color: #eef4fa; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:hover td:first-child { box-shadow: inset 3px 0 0 var(--glow); }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"] td.bg-\[\#f6b26b\] { background-color: #fdf4e6 !important; }
+[data-testid="sheet-table"] tbody td { padding-left: 10px !important; padding-right: 10px !important; }
+/* Numeric cells: tabular figures, one shared right padding */
+[data-testid="sheet-table"] tbody td:nth-child(n+5):nth-child(-n+9) { padding-right: var(--sh-pad) !important; text-align: right; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+[data-testid="sheet-table"] tbody td:nth-child(n+5):nth-child(-n+9) input,
+[data-testid="sheet-table"] tbody td:nth-child(n+5):nth-child(-n+9) select { text-align: right; text-align-last: right; font-variant-numeric: tabular-nums; padding-right: 0 !important; padding-left: 0 !important; }
+[data-testid="sheet-table"] tbody td:nth-child(9) { font-weight: 700; color: var(--glow-deep); font-size: 19px; }
+/* Selects in the lines: no box until hovered; IVA without arrow so its figure ends on the column's right edge */
+[data-testid="sheet-table"] tbody select { border-color: transparent !important; background-color: transparent !important; font-size: 18px; }
+[data-testid="sheet-table"] tbody select:hover,
+[data-testid="sheet-table"] tbody select:focus { border-color: #cfdbe6 !important; background-color: #fff !important; }
+[data-testid="sheet-table"] tbody td:nth-child(6) select { appearance: none; -webkit-appearance: none; background-image: none !important; width: 100%; }
+[data-testid="sheet-table"] tbody td:nth-child(6) select { margin-right: -1px; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(2) { width: 178px !important; }
+/* «Novo» row: quiet, as an invitation to add a line */
+[data-testid="sheet-table"] tbody tr:not([data-testid="sheet-line"]) td { background-color: #fbfcfd !important; height: 58px; border-bottom: 0 !important; }
+[data-testid="sheet-table"] tbody tr:not([data-testid="sheet-line"]) td.bg-\[\#f6b26b\] { background-color: #fdf4e6 !important; }
+/* Totals strip closing the block */
+[data-testid="sheet-table"] tfoot td {
+  background: #f5f8fa !important;
+  border-top: 1px solid #e3e9ee;
+  padding: 16px 10px !important;
+  font-size: 20px !important;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+[data-testid="sheet-table"] tfoot td:first-child { padding-left: 14px !important; border-bottom-left-radius: 14px; }
+[data-testid="sheet-table"] tfoot td:last-child { border-bottom-right-radius: 14px; }
+[data-testid="sheet-table"] tfoot td.text-right { padding-right: var(--sh-pad) !important; text-align: right; }
+[data-testid="sheet-table"] tfoot td:nth-last-child(2) { font-size: 24px !important; font-weight: 700; color: var(--glow-deep); }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(2) { width: 168px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(4) { width: 132px !important; }
+/* =====================================================================
+   Round 6 (Angelo, pt465u): lines alternate strictly by position (zebra), not by família.
+   Odd line = white, even line = light blue; hover = a stronger light blue, distinct from the zebra.
+   Dark mode: odd line = the dark surface, even line = a subtle dark blue, hover a bit stronger.
+   ===================================================================== */
+[data-testid="sheet-table"] {
+  --ln-odd: #ffffff;
+  --ln-even: #e8f1fa;
+  --ln-hover: #d6e6f6;
+  --ln-qty-odd: #fdf3e4;
+  --ln-qty-even: #f9edda;
+  --ln-qty-hover: #f4e6d0;
+  --ln-pvp-odd: #f3f8fd;
+  --ln-pvp-even: #e1edf9;
+  --ln-pvp-hover: #d2e3f6;
+}
+[data-theme="dark"] [data-testid="sheet-table"] {
+  --ln-odd: #1c2630;
+  --ln-even: #223349;
+  --ln-hover: #2e4460;
+  --ln-qty-odd: #3a3125;
+  --ln-qty-even: #3e3628;
+  --ln-qty-hover: #4a4030;
+  --ln-pvp-odd: #22303d;
+  --ln-pvp-even: #27394e;
+  --ln-pvp-hover: #33485f;
+}
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"] > td { background-color: var(--ln-odd) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:nth-child(even) > td { background-color: var(--ln-even) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:hover > td { background-color: var(--ln-hover) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"] > td.bg-\[\#f6b26b\] { background-color: var(--ln-qty-odd) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:nth-child(even) > td.bg-\[\#f6b26b\] { background-color: var(--ln-qty-even) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:hover > td.bg-\[\#f6b26b\] { background-color: var(--ln-qty-hover) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"] > td.bg-\[\#e1e2e5\] { background-color: var(--ln-pvp-odd) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:nth-child(even) > td.bg-\[\#e1e2e5\] { background-color: var(--ln-pvp-even) !important; }
+[data-testid="sheet-table"] tbody tr[data-testid="sheet-line"]:hover > td.bg-\[\#e1e2e5\] { background-color: var(--ln-pvp-hover) !important; }
+/* «Novo» row follows the zebra of the line above it? No: it is always the plain white/surface, so it reads as an input row. */
+[data-testid="sheet-table"] tbody tr:not([data-testid="sheet-line"]) > td { background-color: var(--ln-odd) !important; }
+[data-testid="sheet-table"] tbody tr:not([data-testid="sheet-line"]) > td.bg-\[\#f6b26b\] { background-color: var(--ln-qty-odd) !important; }
+/* Round 6: dark mode for the obra sheet redesign as a whole (surfaces that the redesign painted white/light). */
+[data-theme="dark"] {
+  --op-hairline: #34414d;
+  --op-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 28px -14px rgba(0, 0, 0, 0.55);
+  --op-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 14px -8px rgba(0, 0, 0, 0.45);
+  --sh-head: #202b36;
+  --sh-line: #2c3844;
+}
+[data-theme="dark"] header.sticky .bg-\[\#e4e6ea\] { background: #1c2630 !important; }
+[data-theme="dark"] main aside > div.border-\[var\(--glow\)\] { border-color: #34526e !important; background: linear-gradient(180deg, #1c2630, #1a2633); }
+[data-theme="dark"] main select,
+[data-theme="dark"] main textarea { border-color: #3a4654 !important; }
+[data-theme="dark"] div:has(> [data-testid="sheet-table"]) { background: #1c2630; box-shadow: 0 0 0 1px #34414d, 0 10px 22px -16px rgba(0, 0, 0, 0.6); }
+[data-theme="dark"] [data-testid="sheet-table"] thead th { background: var(--sh-head) !important; color: #a9b6c2 !important; border-bottom-color: #34414d !important; }
+[data-theme="dark"] [data-testid="sheet-table"] tbody td { border-bottom-color: var(--sh-line) !important; }
+[data-theme="dark"] [data-testid="sheet-table"] tfoot td { background: var(--sh-head) !important; border-top-color: #34414d; color: #e8eef3; }
+[data-theme="dark"] [data-testid="sheet-table"] tfoot td:nth-last-child(2) { color: #8ec4ef; }
+[data-theme="dark"] [data-testid="sheet-table"] tbody tr:not([data-testid="sheet-line"]) > td { background-color: #1a232d !important; }
+[data-theme="dark"] [data-testid="sheet-table"] tbody td:nth-child(9) { color: #8ec4ef; }
+/* Round 6: white fields in dark mode (inputs, the right actions card, the bottom approval bar) */
+[data-theme="dark"] main textarea,
+[data-theme="dark"] main select,
+[data-theme="dark"] main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+  background-color: #24303a !important;
+  color: #e8eef3 !important;
+  border-color: #3a4654 !important;
+}
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea) { background-color: rgba(255, 255, 255, 0.03) !important; border-color: rgba(255, 255, 255, 0.10) !important; }
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea):hover,
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea):focus { background-color: #2a3641 !important; }
+[data-theme="dark"] main aside [data-testid="acoes-obra"] { background-color: #1c2630 !important; }
+[data-theme="dark"] main aside [data-testid="acoes-obra"] :is(a, button).bg-white,
+[data-theme="dark"] main aside [data-testid="acoes-obra"] :is(a, button)[class*="variant-outline"] { background-color: #24303a !important; }
+[data-theme="dark"] div.fixed.bottom-0.bg-white { background-color: #1c2630 !important; border-color: #34414d !important; }
+[data-theme="dark"] main [data-testid="acoes-obra"] :is(a, button):not(.bg-\[var\(--glow\)\]) {
+  background-color: #24303a !important;
+  color: #cfe6f8 !important;
+  border-color: #4f7fa8 !important;
+}
+[data-theme="dark"] main [data-testid="acoes-obra"] .grid-cols-3 > button { color: #e8eef3 !important; }
+[data-theme="dark"] main [data-testid="acoes-obra"] :is(a, button).border-\[var\(--glow\)\] {
+  background-image: none !important;
+  box-shadow: none !important;
+  background-color: #24303a !important;
+}
+/* =====================================================================
+   Round 7 (Angelo, pt467u)
+   1. Dark mode: no outline around the inputs of the lines table; they blend into the row. Only a subtle focus ring while editing.
+   2. Both modes: larger line text, filling the row height.
+   ===================================================================== */
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea) {
+  border-color: transparent !important;
+  border-style: solid !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background-color: transparent !important;
+}
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea):hover {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  border-color: transparent !important;
+}
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea):focus {
+  background-color: #2a3641 !important;
+  border-color: rgba(120, 175, 225, 0.55) !important;
+  box-shadow: 0 0 0 2px rgba(120, 175, 225, 0.22) !important;
+}
+/* larger text */
+[data-testid="sheet-table"] tbody td { height: 58px; font-size: 22px !important; }
+[data-testid="sheet-table"] tbody :is(input, select, textarea) { font-size: 22px !important; line-height: 1.2; }
+[data-testid="sheet-table"] tbody td:nth-child(9) { font-size: 24px !important; }
+[data-testid="sheet-table"] tbody textarea { min-height: 0 !important; }
+/* Description: one line; a long text is cut with «…» (the full text is in the cell's tooltip); rows keep the same height. */
+[data-testid="sheet-table"] tbody td:nth-child(3) textarea {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  field-sizing: fixed !important;
+  height: 34px !important;
+  resize: none;
+}
+[data-testid="sheet-table"] tbody td:nth-child(3) textarea:focus { white-space: nowrap !important; }
+/* Give the description the room freed by narrower família / ref columns */
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(2) { width: 176px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(4) { width: 128px !important; }
+/* Round 7: fit more of the text: larger description column, wider ref, smaller right-hand column «A»/stock is not used here; numeric columns sized to their figures */
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(1) { width: 36px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(2) { width: 170px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(4) { width: 150px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(5) { width: 78px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(6) { width: 84px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(8) { width: 90px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(10) { width: 40px !important; }
+/* Description: long text wraps onto a second line (never cut mid-word); a third line is not shown. Rows with a long description grow a little. */
+[data-testid="sheet-table"] tbody td:nth-child(3) textarea {
+  white-space: pre-wrap !important;
+  overflow: hidden !important;
+  text-overflow: clip !important;
+  field-sizing: content !important;
+  height: auto !important;
+  max-height: 62px !important;
+  line-height: 1.2;
+}
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(2) { width: 182px !important; }
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(4) { width: 146px !important; }
+[data-testid="sheet-table"] tbody td:nth-child(2) select { padding-right: 18px !important; }
+[data-testid="sheet-table"] tbody td:nth-child(3) textarea { max-height: 92px !important; }
+/* Round 7: the filled input boxes in dark mode (background #24303a from the app's dark theme) made a visible box; make them transparent so they blend into the row. */
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea),
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea):hover {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+[data-theme="dark"] [data-testid="sheet-table"] tbody :is(input, select, textarea):focus {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+/* Higher specificity than the round-6 rule that repainted every dark input #24303a. */
+[data-theme="dark"] main [data-testid="sheet-table"] tbody :is(input, select, textarea),
+[data-theme="dark"] main [data-testid="sheet-table"] tbody :is(input, select, textarea):hover {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+[data-theme="dark"] main [data-testid="sheet-table"] tbody :is(input, select, textarea):focus {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(120, 175, 225, 0.55) !important;
+  box-shadow: 0 0 0 2px rgba(120, 175, 225, 0.22) !important;
+}
+[data-theme="dark"] main [data-testid="sheet-table"] tbody td :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[data-theme="dark"] main [data-testid="sheet-table"] tbody td :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+[data-theme="dark"] main [data-testid="sheet-table"] tbody td :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(120, 175, 225, 0.55) !important;
+  box-shadow: 0 0 0 2px rgba(120, 175, 225, 0.22) !important;
+}
+/* «Serviço externo» must fit next to the select arrow */
+[data-testid="sheet-table"]:has(thead th:nth-child(10):last-child) col:nth-child(2) { width: 206px !important; }
+[data-testid="sheet-table"] tbody td:nth-child(2) select { padding-right: 14px !important; }
+/* Rounded buttons (larger radius) on every screen, as in the approved mock. */
+main button:not([role="tab"]),
+main a.inline-flex,
+main summary[data-testid="imprimir-menu"] {
+  border-radius: 14px !important;
+}
+
+/* Vehicle card: the marca and modelo as a centred title under the plate (no car silhouette). */
+.op-vehicle-title {
+  margin: 6px 0 8px;
+  text-align: center;
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.op-vehicle-title.op-vehicle-none { font-size: 18px; font-weight: 400; color: var(--steel); }
+[data-theme="dark"] .op-vehicle-title { color: #e8eef3; }
+[data-theme="dark"] .op-vehicle-title.op-vehicle-none { color: #a9b6c2; }

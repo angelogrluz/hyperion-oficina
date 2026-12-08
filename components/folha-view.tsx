@@ -8,14 +8,13 @@ import { createPortal } from "react-dom";
 import { PackagePlus, Pencil, Plus, X } from "lucide-react";
 import { ClientSearch } from "@/components/client-picker";
 import type { ClientSeed, SearchableVehicle } from "@/lib/client-search";
-import { CarSide, carColor } from "@/components/car-side";
 import { ClientEditDialog, NewClientDialog, StockEntryDialog, type ClientForm } from "@/components/sheet-dialogs";
 import { useSetSheetHeader, useSetSheetSidebar } from "@/components/sheet-sidebar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ApprovalBadge } from "@/components/approval-badge";
-import { type Approval } from "@/lib/approval";
+import { APPROVAL_LABEL, type Approval } from "@/lib/approval";
 import { readSymptoms, subscribeSymptoms, writeSymptoms, type SymptomItem } from "@/lib/browser-cache";
 import { LINE_KINDS, lineKindLabel } from "@/lib/line-kinds";
 import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, round2, roundPrice, salePrice } from "@/lib/domain";
@@ -501,7 +500,7 @@ export function FolhaView({
             <p className="text-[13px] tracking-wide text-[var(--steel)] uppercase">Folha de Obra</p>
             <div className="flex flex-wrap items-center gap-1.5">
               <p data-testid="folha-numero" className="text-[17px] font-semibold whitespace-nowrap">{number ?? "Nova"}</p>
-              {statusLabel ? <span className="rounded bg-[#1f4b3a] px-1.5 py-0.5 text-[12px] font-semibold text-white">{statusLabel}</span> : null}
+              {statusLabel && !(approval && statusLabel !== "Faturada" && statusLabel === APPROVAL_LABEL[approval]) ? <span className="rounded bg-[#1f4b3a] px-1.5 py-0.5 text-[12px] font-semibold text-white">{statusLabel}</span> : null}
               {imported ? <span className="rounded border border-[var(--glow)] px-1.5 py-0.5 text-[12px] font-semibold text-[var(--glow)]">Importado</span> : null}
               {approval && statusLabel !== "Faturada" ? <ApprovalBadge approval={approval} at={approvalAt} /> : null}
             </div>
@@ -1114,8 +1113,11 @@ export function FolhaView({
             </div>
           </div>
         ) : null}
-        <CarSide color={carColor(plate || "x")} className="mx-auto h-12 w-36" />
-        <p className="mb-1 text-center text-[16px] text-[var(--steel)]">{brand} {model}</p>
+        {brand.trim() || model.trim() ? (
+          <p data-testid="viatura-titulo" className="op-vehicle-title">{[brand.trim(), model.trim()].filter(Boolean).join(" ")}</p>
+        ) : plate.trim() ? null : (
+          <p data-testid="viatura-titulo" className="op-vehicle-title op-vehicle-none">sem viatura</p>
+        )}
         <div className="grid grid-cols-2 gap-x-2 gap-y-1">
           <Spec label="N.º chassi" value={vin} onChange={onVin} disabled={locked} wide />
           <Spec label="Cilindrada" value={version} onChange={onVersion} disabled={locked} />
