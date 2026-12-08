@@ -144,11 +144,14 @@ export function readDeviceStash(): Record<string, string> | null {
   }
 }
 
-async function loadMembership(session: Session) {
+async function loadMembership(session: Session, previous: CloudUser | null = null) {
   const db = supabase();
   if (!db) return null;
   await db.rpc("claim_staff_invites");
   const rpc = await db.rpc("my_account");
+  // A slow or failed check while the tab is already open must not turn the open workshop into a closed account
+  // (that would drop the screen and move the local settings aside): keep what is known.
+  if (rpc.error && previous && previous.userId === session.user.id) return previous;
   const row = rpc.error ? null : asAccount(rpc.data);
   if (rpc.error || !row || (!row.company_id && !row.platform_admin)) {
     return closedUser(session, row);
@@ -168,7 +171,10 @@ export async function bootCloud() {
     booted = true;
     db.auth.onAuthStateChange((_event, session) => {
     void (async () => {
-      current = session ? await loadMembership(session) : null;
+      const next = session ? await loadMembership(session, current) : null;
+      // Token refreshes and tab focus repeat the same answer: do nothing then, so the open screen is left alone.
+      if (next === current || (next && current && JSON.stringify(next) === JSON.stringify(current))) return;
+      current = next;
       await ensureRemoteIdentity(current);
       emit();
     })();

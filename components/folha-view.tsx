@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { can, readCurrentUserId, readUsers, subscribeAccess } from "@/lib/user-settings";
-import { assignTechnician, formatClock, readLogs, subscribeOps, technicianOf, workedMs } from "@/lib/workshop-ops";
+import { assignTechnician, formatClock, readAssignments, readLogs, setWaiting, subscribeOps, technicianOf, waitingOf, WAITING_LABEL, workedMs, type Waiting } from "@/lib/workshop-ops";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { PackagePlus, Pencil, Plus, X } from "lucide-react";
@@ -260,6 +260,7 @@ export function FolhaView({
     return () => window.clearInterval(timer);
   }, []);
   useSyncExternalStore(subscribeOps, readLogs, readLogs);
+  useSyncExternalStore(subscribeOps, readAssignments, readAssignments);
   const showCosts = can("precos.ver");
   const showContacts = can("clientes.contactos");
   const allowDelete = can("obras.apagar");
@@ -1069,6 +1070,13 @@ export function FolhaView({
             <select data-testid="tecnico-obra" value={technicianOf(documentId || "")} disabled={locked || !documentId} onChange={(event) => { if (documentId) assignTechnician(documentId, event.target.value); }} className="h-10 rounded border border-[var(--line)] bg-white px-2">
               <option value="">Sem técnico</option>
               {technicians.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+            </select>
+          </label>
+          <label className="mt-2 grid gap-1">
+            Estado da obra
+            <select data-testid="espera-obra" value={waitingOf(documentId || "")} disabled={locked || !documentId} onChange={(event) => { if (documentId) setWaiting(documentId, event.target.value as Waiting | ""); }} className="h-10 rounded border border-[var(--line)] bg-white px-2">
+              <option value="">{technicianOf(documentId || "") ? "Em curso com o técnico" : "Em curso (sem técnico: aguarda técnico)"}</option>
+              {(Object.keys(WAITING_LABEL) as Waiting[]).map((key) => <option key={key} value={key}>{WAITING_LABEL[key]}</option>)}
             </select>
           </label>
           <p data-testid="tempo-trabalhado" className="mt-2 text-[22px] font-semibold">Tempo trabalhado: {formatClock(workedMs(documentId || "", clockNow))}</p>

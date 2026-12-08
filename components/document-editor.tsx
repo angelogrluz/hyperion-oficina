@@ -1204,7 +1204,7 @@ export function DocumentEditor({
           quoteHref={documentId ? (quoteUrl || `/ordens/${documentId}/orcamento`) : undefined}
           invoiceNumber={invoice?.number ?? null}
           invoiceHref={documentId ? (/^https?:\/\//i.test(invoiceUrl ?? "") && ["importado", "keymaster"].includes((invoice?.provider ?? "").toLowerCase()) ? invoiceUrl ?? undefined : workshopPath(`/ordens/${documentId}/fatura`)) : undefined}
-          onOpenInvoice={invoice ? () => { void openOfficial("fatura"); } : undefined}
+          // «Abrir fatura» opens the in-app official-PDF screen (same as credit notes), via invoiceHref.
           creditNoteHref={invoice && creditNoteHref ? workshopPath(creditNoteHref) : undefined}
           creditNotes={creditNotes.map((note) => ({ ...note, href: workshopPath(note.href) }))}
           onOpenReceipt={invoice && (paid || (invoice.provider ?? "").toLowerCase() === "importado") ? () => { void openOfficial("recibo"); } : undefined}

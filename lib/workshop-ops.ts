@@ -5,10 +5,29 @@ const ASSIGN_KEY = "hyperion-oficina-tecnicos";
 const LOG_KEY = "hyperion-oficina-tempos";
 const PUNCH_KEY = "hyperion-oficina-pontos";
 const listeners = new Set<() => void>();
+// One shared empty list: a snapshot that is a new array on every read would make React re-render without end.
+const EMPTY: never[] = [];
 
 export type InternalService = { id: string; name: string; active: boolean };
 
-export type Assignment = { orderId: string; userId: string; position: number };
+/** Waiting state of an obra: it decides the section on the home page and overrides the technician grouping. */
+export type Waiting = "tecnico" | "material" | "verificacao";
+
+/**
+ * One row per obra. `userId` is "" when the row only carries a waiting state (no technician).
+ * `waiting` is optional, so rows saved before this field existed keep working unchanged.
+ */
+export type Assignment = { orderId: string; userId: string; position: number; waiting?: Waiting };
+
+export const WAITING_LABEL: Record<Waiting, string> = {
+  tecnico: "Aguarda técnico",
+  material: "Aguarda material",
+  verificacao: "Aguarda verificação",
+};
+
+export function isWaiting(value: unknown): value is Waiting {
+  return value === "tecnico" || value === "material" || value === "verificacao";
+}
 
 export type WorkLog = {
   id: string;
@@ -89,7 +108,7 @@ export function writeServices(items: InternalService[]) {
 }
 
 export function readAssignments() {
-  if (typeof localStorage !== "undefined" && cloudBlankMode() && !localStorage.getItem(ASSIGN_KEY)) return [];
+  if (typeof localStorage !== "undefined" && cloudBlankMode() && !localStorage.getItem(ASSIGN_KEY)) return EMPTY as Assignment[];
   return read<Assignment[] | null>(ASSIGN_KEY, null) ?? defaultAssignments;
 }
 export function writeAssignments(items: Assignment[]) {
@@ -97,7 +116,7 @@ export function writeAssignments(items: Assignment[]) {
 }
 
 export function readLogs() {
-  if (typeof localStorage !== "undefined" && cloudBlankMode() && !localStorage.getItem(LOG_KEY)) return [];
+  if (typeof localStorage !== "undefined" && cloudBlankMode() && !localStorage.getItem(LOG_KEY)) return EMPTY as WorkLog[];
   return read<WorkLog[] | null>(LOG_KEY, null) ?? defaultLogs;
 }
 export function writeLogs(items: WorkLog[]) {
@@ -105,7 +124,7 @@ export function writeLogs(items: WorkLog[]) {
 }
 
 export function readPunches() {
-  if (typeof localStorage !== "undefined" && cloudBlankMode() && !localStorage.getItem(PUNCH_KEY)) return [];
+  if (typeof localStorage !== "undefined" && cloudBlankMode() && !localStorage.getItem(PUNCH_KEY)) return EMPTY as Punch[];
   return read<Punch[] | null>(PUNCH_KEY, null) ?? defaultPunches;
 }
 export function writePunches(items: Punch[]) {
@@ -116,14 +135,45 @@ export function technicianOf(orderId: string) {
   return readAssignments().find((item) => item.orderId === orderId)?.userId ?? "";
 }
 
+export function waitingOf(orderId: string): Waiting | "" {
+  const value = readAssignments().find((item) => item.orderId === orderId)?.waiting;
+  return isWaiting(value) ? value : "";
+}
+
 export function assignTechnician(orderId: string, userId: string) {
+  const current = readAssignments().find((item) => item.orderId === orderId);
+  const waiting = isWaiting(current?.waiting) ? current.waiting : undefined;
   const rest = readAssignments().filter((item) => item.orderId !== orderId);
   if (!userId) {
-    writeAssignments(rest);
+    writeAssignments(waiting ? [...rest, { orderId, userId: "", position: 0, waiting }] : rest);
     return;
   }
   const position = rest.filter((item) => item.userId === userId).length;
-  writeAssignments([...rest, { orderId, userId, position }]);
+  // Giving the obra a technician answers «Aguarda técnico»; the other waiting states stay.
+  const keep = waiting && waiting !== "tecnico" ? { waiting } : {};
+  writeAssignments([...rest, { orderId, userId, position, ...keep }]);
+}
+
+/** Sets (or clears, with "") the waiting state of an obra without touching its technician. */
+export function setWaiting(orderId: string, waiting: Waiting | "") {
+  const items = readAssignments();
+  const current = items.find((item) => item.orderId === orderId);
+  if (!current) {
+    if (waiting) writeAssignments([...items, { orderId, userId: "", position: 0, waiting }]);
+    return;
+  }
+  if (!waiting) {
+    if (!current.waiting) return;
+    writeAssignments(items.flatMap((item) => {
+      if (item.orderId !== orderId) return [item];
+      if (!item.userId) return [];
+      const { waiting: _drop, ...clean } = item;
+      return [clean];
+    }));
+    return;
+  }
+  if (current.waiting === waiting) return;
+  writeAssignments(items.map((item) => (item.orderId === orderId ? { ...item, waiting } : item)));
 }
 
 export function reorderAssignments(userId: string, orderIds: string[]) {
@@ -156,11 +206,23 @@ export function startWork(userId: string, kind: "obra" | "interno", targetId: st
   const logs = readLogs().map((item) => (item.userId === userId && !item.endedAt ? { ...item, endedAt: now } : item));
   logs.push({ id: crypto.randomUUID(), userId, kind, targetId, startedAt: now, endedAt: null, carriedMs });
   writeLogs(logs);
+  // Working on the obra again takes it out of any waiting state: it is «em curso» with the technician.
+  if (kind === "obra") setWaiting(targetId, "");
 }
 
 export function stopWork(userId: string) {
   const now = new Date().toISOString();
   writeLogs(readLogs().map((item) => (item.userId === userId && !item.endedAt ? { ...item, endedAt: now } : item)));
+}
+
+/**
+ * The technician's «Terminar» on an obra: stops the clock and sends the obra to «Aguarda verificação».
+ * An internal service ends without touching any obra.
+ */
+export function finishWork(userId: string) {
+  const open = openLog(userId);
+  stopWork(userId);
+  if (open?.kind === "obra") setWaiting(open.targetId, "verificacao");
 }
 
 export function workedMs(orderId: string, now = Date.now()) {

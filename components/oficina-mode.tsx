@@ -9,6 +9,7 @@ import { readSession } from "@/browser/src/shims/auth";
 import { recordPath } from "@/lib/nav-history";
 import {
   assignTechnician,
+  finishWork,
   formatClock,
   openLog,
   reorderAssignments,
@@ -19,7 +20,6 @@ import {
   readLogs,
   readServices,
   startWork,
-  stopWork,
   subscribeOps,
   workedMs,
 } from "@/lib/workshop-ops";
@@ -309,7 +309,7 @@ function TechnicianTable({ users, orders, services, now }: { users: Array<{ id: 
 
 function TimerButtons({ userId, kind, targetId, running }: { userId: string; kind: "obra" | "interno"; targetId: string; running: boolean }) {
   return running ? (
-    <button type="button" data-testid="terminar" className="h-14 rounded-xl bg-[#d64545] px-4 text-[18px] font-semibold text-white" onClick={() => stopWork(userId)}>Terminar</button>
+    <button type="button" data-testid="terminar" className="h-14 rounded-xl bg-[#d64545] px-4 text-[18px] font-semibold text-white" onClick={() => finishWork(userId)}>Terminar</button>
   ) : (
     <button type="button" data-testid="comecar" className="h-14 rounded-xl bg-[#1f9d55] px-4 text-[18px] font-semibold text-white" onClick={() => startWork(userId, kind, targetId)}>Começar</button>
   );

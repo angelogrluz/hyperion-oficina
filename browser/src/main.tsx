@@ -1,11 +1,13 @@
 import { toLineKind } from "@/lib/line-kinds";
-import { Component, StrictMode, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
+import { Component, Fragment, StrictMode, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams, type Location } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams, type Location } from "react-router-dom";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Toaster } from "sonner";
 import Link from "next/link";
-import { JobBoard } from "@/components/job-board";
+import { HomeBoard, type HomeRow } from "@/components/home-board";
+import { buildBoard } from "@/lib/home-board";
+import { readAssignments, subscribeOps } from "@/lib/workshop-ops";
 import { LoginForm } from "@/components/login-form";
 import { CloudLogin } from "@/components/cloud-login";
 import { ImportBanner } from "@/components/import-banner";
@@ -42,8 +44,8 @@ import { orderToPrintable } from "@/lib/printable";
 import { formatEUR, formatMediumDate, lisbonISODate, lisbonParts, lisbonTime } from "@/lib/format";
 import { normalizeApproval, APPROVAL_LABEL, type Approval } from "@/lib/approval";
 import { resolveLineIdentity } from "@/lib/line-ref";
-import { jobPresentation, orderTotal, shellTotals } from "@/lib/job-status";
-import { currentUser } from "@/lib/user-settings";
+import { orderTotal, shellTotals } from "@/lib/job-status";
+import { currentUser, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { officialDocumentPdf, openDocumentUrl } from "@/browser/src/moloni";
 import { creditSourceLines, issueCreditNoteRecord, rememberOfficialDocument } from "@/browser/src/store";
 import { CreditNoteForm } from "@/components/credit-note-form";
@@ -192,28 +194,29 @@ function DocumentLists({ kind }: { kind: "faturas" | "recibos" | "orcamentos" })
 function Home() {
   const snap = useSnap();
   const [filter, setFilter] = useState<Approval | "todas">("todas");
+  const assignments = useSyncExternalStore(subscribeOps, readAssignments, readAssignments);
+  const users = useSyncExternalStore(subscribeAccess, readUsers, readUsers);
   if (!snap) return null;
-  const jobs = snap.orders
+  const technicians = users.filter((user) => user.active && user.technician).map((user) => ({ id: user.id, name: user.name }));
+  const position = new Map(assignments.map((item) => [item.orderId, item.position]));
+  const rows = snap.orders
     .filter((order) => order.status !== "faturada")
-    .map((order) => {
+    .filter((order) => filter === "todas" || normalizeApproval(order.approval, order.status) === filter)
+    .sort((a, b) => (position.get(a.id) ?? 9999) - (position.get(b.id) ?? 9999) || a.dateIn.localeCompare(b.dateIn) || a.number.localeCompare(b.number, "pt", { numeric: true }))
+    .map((order): HomeRow => {
       const vehicle = snap.vehicles.find((item) => item.id === order.vehicleId);
-      const lines = snap.lines.filter((line) => line.orderId === order.id);
-      const status = jobPresentation(order.status);
-      const approval = normalizeApproval(order.approval, order.status);
+      const client = snap.clients.find((item) => item.id === order.clientId);
       return {
         id: order.id,
         href: `/ordens/${order.id}`,
-        plate: vehicle?.plate ?? "",
-        model: `${vehicle?.brand ?? ""} ${vehicle?.model ?? ""}`.trim(),
-        status: status.label,
-        approval,
-        approvalAt: order.approvalAt,
-        approved: approval === "aprovado",
-        total: orderTotal(lines),
-        date: `${formatMediumDate(new Date(order.dateIn))} ${lisbonTime(new Date(order.dateIn))}`,
+        status: order.status,
+        brand: vehicle?.brand ?? "",
+        model: vehicle?.model ?? "",
+        client: client?.name ?? "",
+        total: orderTotal(snap.lines.filter((line) => line.orderId === order.id)),
       };
-    })
-    .filter((job) => filter === "todas" || job.approval === filter);
+    });
+  const sections = buildBoard(rows, assignments, technicians);
   const filters: Array<Approval | "todas"> = ["todas", "aguarda", "aprovado", "recusado"];
   return (
     <div>
@@ -233,7 +236,7 @@ function Home() {
         ))}
       </div>
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div>{jobs.length === 0 ? <p className="text-sm text-[var(--steel)]">Nenhuma obra neste estado.</p> : <JobBoard jobs={jobs} />}</div>
+        <HomeBoard sections={sections} />
         <TechnicianStatus orders={ordersForOficina(snap)} />
       </div>
     </div>
@@ -1130,38 +1133,47 @@ function AdminGate() {
   return <Frame><PlatformAdmin /></Frame>;
 }
 
+/** One shell for all pages inside it: moving between pages no longer rebuilds the menu and header. */
+function FrameLayout() {
+  const location = useLocation();
+  // The page inside is rebuilt for every address (as before); only the shell around it stays.
+  return <Frame><Fragment key={location.pathname}><Outlet /></Fragment></Frame>;
+}
+
 function WorkshopRoutes({ location }: { location?: Location }) {
   return (
     <Routes location={location}>
-      <Route path="/" element={<Frame><Home /></Frame>} />
-      <Route path="/ordens" element={<Frame><Orders /></Frame>} />
-      <Route path="/ordens/nova" element={<Frame><NewOrder /></Frame>} />
       <Route path="/ordens/:id/imprimir" element={<Gate><SheetPrint /></Gate>} />
       <Route path="/ordens/:id/servicos" element={<Gate><SheetServices /></Gate>} />
       <Route path="/ordens/:id/orcamento" element={<Gate><BillingView kind="orcamento" /></Gate>} />
       <Route path="/ordens/:id/fatura" element={<Gate><BillingView kind="fatura" /></Gate>} />
       <Route path="/ordens/:id/recibo" element={<Gate><BillingView kind="recibo" /></Gate>} />
-      <Route path="/ordens/:id/nota-credito" element={<Frame><CreditNoteScreen /></Frame>} />
       <Route path="/ordens/:id/nota-credito/:noteId" element={<Gate><OfficialDocumentView kind="fatura" creditNote /></Gate>} />
-      <Route path="/ordens/:id" element={<Frame><OrderScreen /></Frame>} />
-      <Route path="/clientes" element={<Frame><Clients /></Frame>} />
-      <Route path="/clientes/novo" element={<Frame><NewClient /></Frame>} />
-      <Route path="/clientes/:id" element={<Frame><ClientScreen /></Frame>} />
-      <Route path="/viaturas" element={<Frame><Vehicles /></Frame>} />
-      <Route path="/viaturas/nova" element={<Frame><NewVehicle /></Frame>} />
-      <Route path="/artigos" element={<Frame><Articles /></Frame>} />
-      <Route path="/compras" element={<Frame><Purchases /></Frame>} />
-      <Route path="/movimentos" element={<Frame><Movements /></Frame>} />
       <Route path="/modo-oficina" element={<OficinaScreen />} />
       <Route path="/oficina" element={<OficinaScreen />} />
-      <Route path="/tecnicos" element={<Frame><TecnicosScreen /></Frame>} />
-      <Route path="/pontos" element={<Frame><PontosPage /></Frame>} />
-      <Route path="/definicoes" element={<Frame><SettingsPage /></Frame>} />
-      <Route path="/faturas" element={<Frame><DocumentLists kind="faturas" /></Frame>} />
-      <Route path="/recibos" element={<Frame><DocumentLists kind="recibos" /></Frame>} />
-      <Route path="/orcamentos" element={<Frame><DocumentLists kind="orcamentos" /></Frame>} />
-      <Route path="/agenda" element={<Frame><AgendaScreen /></Frame>} />
-      <Route path="/resultados" element={<Frame><ResultsScreen /></Frame>} />
+      <Route element={<FrameLayout />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/ordens" element={<Orders />} />
+        <Route path="/ordens/nova" element={<NewOrder />} />
+        <Route path="/ordens/:id/nota-credito" element={<CreditNoteScreen />} />
+        <Route path="/ordens/:id" element={<OrderScreen />} />
+        <Route path="/clientes" element={<Clients />} />
+        <Route path="/clientes/novo" element={<NewClient />} />
+        <Route path="/clientes/:id" element={<ClientScreen />} />
+        <Route path="/viaturas" element={<Vehicles />} />
+        <Route path="/viaturas/nova" element={<NewVehicle />} />
+        <Route path="/artigos" element={<Articles />} />
+        <Route path="/compras" element={<Purchases />} />
+        <Route path="/movimentos" element={<Movements />} />
+        <Route path="/tecnicos" element={<TecnicosScreen />} />
+        <Route path="/pontos" element={<PontosPage />} />
+        <Route path="/definicoes" element={<SettingsPage />} />
+        <Route path="/faturas" element={<DocumentLists kind="faturas" />} />
+        <Route path="/recibos" element={<DocumentLists kind="recibos" />} />
+        <Route path="/orcamentos" element={<DocumentLists kind="orcamentos" />} />
+        <Route path="/agenda" element={<AgendaScreen />} />
+        <Route path="/resultados" element={<ResultsScreen />} />
+      </Route>
       <Route path="/administracao" element={<Navigate to="/admin" replace />} />
       <Route path="*" element={<Navigate to={getActiveSlug() ? `/${getActiveSlug()}` : "/"} replace />} />
     </Routes>
