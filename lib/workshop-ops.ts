@@ -11,7 +11,7 @@ const EMPTY: never[] = [];
 export type InternalService = { id: string; name: string; active: boolean };
 
 /** Waiting state of an obra: it decides the section on the home page and overrides the technician grouping. */
-export type Waiting = "tecnico" | "material" | "verificacao";
+export type Waiting = "tecnico" | "material" | "estrada" | "verificacao";
 
 /**
  * One row per obra. `userId` is "" when the row only carries a waiting state (no technician).
@@ -22,11 +22,12 @@ export type Assignment = { orderId: string; userId: string; position: number; wa
 export const WAITING_LABEL: Record<Waiting, string> = {
   tecnico: "Aguarda técnico",
   material: "Aguarda material",
+  estrada: "Teste de estrada",
   verificacao: "Aguarda verificação",
 };
 
 export function isWaiting(value: unknown): value is Waiting {
-  return value === "tecnico" || value === "material" || value === "verificacao";
+  return value === "tecnico" || value === "material" || value === "estrada" || value === "verificacao";
 }
 
 export type WorkLog = {

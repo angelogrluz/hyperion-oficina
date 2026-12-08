@@ -219,9 +219,11 @@ function Home() {
   const sections = buildBoard(rows, assignments, technicians);
   const filters: Array<Approval | "todas"> = ["todas", "aguarda", "aprovado", "recusado"];
   return (
-    <div>
+    <div className="op-home">
       <SimulationBanner />
-      <div className="mt-4 flex flex-wrap gap-2" data-testid="approval-filters">
+      <div className="op-home-toolbar mt-4 flex flex-wrap items-center gap-3">
+      <h1 className="op-page-title mr-auto text-[28px] font-semibold text-[var(--ink)]">Obras em curso</h1>
+      <div className="flex flex-wrap gap-2" data-testid="approval-filters">
         {filters.map((item) => (
           <button
             key={item}
@@ -234,6 +236,7 @@ function Home() {
             {item === "todas" ? "Todas" : APPROVAL_LABEL[item]}
           </button>
         ))}
+      </div>
       </div>
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <HomeBoard sections={sections} />

@@ -1,0 +1,240 @@
+/* OficinaPlan — look of the home page (Obras em curso), the menu and the row hover shade used on every page.
+   Same palette as app/globals.css. Rows of each section form one rounded block; header row, section headers and rows
+   share one grid so MARCA/MODELO/CLIENTE start on the same x and VALOR, the values and the section totals end on the same x. */
+
+:root {
+  --op-radius: 18px;
+  --op-shadow: 0 1px 2px rgba(19, 27, 36, 0.04), 0 10px 28px -14px rgba(19, 27, 36, 0.18);
+  --op-hairline: #e4e9ee;
+  --op-surface: #fff;
+  --op-zebra: #f8fafb;
+  --op-row-line: #e8edf1;
+  --op-outline: #e3e9ee;
+  --op-seg-track: #e9edf1;
+  --row-hover: #eef4fa;
+  --op-ink: var(--ink);
+  --op-steel: var(--steel);
+}
+[data-theme="dark"] {
+  --op-hairline: #34414d;
+  --op-surface: #1c2630;
+  --op-zebra: #212c37;
+  --op-row-line: #2c3844;
+  --op-outline: #34414d;
+  --op-seg-track: #2a3641;
+  --row-hover: #2a3a4a;
+  --op-ink: #eef3f7;
+  --op-steel: #aab6c2;
+}
+
+/* ---------- Home: toolbar, filters, board ---------- */
+.op-page-title { letter-spacing: -0.015em; }
+main:has(.op-home) { padding: 16px 20px; }
+
+[data-testid="approval-filters"] {
+  display: inline-flex;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--op-seg-track);
+}
+[data-testid="approval-filters"] button {
+  background: transparent !important;
+  color: var(--op-steel) !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  box-shadow: none !important;
+  height: 42px;
+  border-radius: 999px !important;
+}
+[data-testid="approval-filters"] button[aria-pressed="true"] {
+  background: var(--op-surface) !important;
+  color: var(--op-ink) !important;
+  box-shadow: 0 1px 2px rgba(19, 27, 36, 0.08), 0 2px 6px rgba(19, 27, 36, 0.08) !important;
+}
+
+.op-empty { padding: 14px 6px; font-size: 18px; color: var(--op-steel); }
+.op-board2 { --op-grid: minmax(0, 22fr) minmax(0, 28fr) minmax(0, 32fr) minmax(0, 18fr); --op-pad-x: 28px; }
+.op-cols,
+.op-sec-head,
+.op-pill {
+  display: grid;
+  grid-template-columns: var(--op-grid);
+  padding-left: var(--op-pad-x);
+  padding-right: var(--op-pad-x);
+  border-left: 0;
+  border-right: 0;
+}
+.op-cols {
+  padding-top: 0;
+  padding-bottom: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--op-steel);
+}
+.op-cols > .op-num,
+.op-sec-head > .op-sec-total,
+.op-pill > .op-num {
+  text-align: right;
+  justify-self: stretch;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  margin: 0;
+}
+.op-sec { margin-top: 8px; }
+.op-sec:first-of-type { margin-top: 4px; }
+.op-sec-head { align-items: center; padding-top: 0; padding-bottom: 6px; }
+.op-sec-head > .op-chip { grid-column: 1 / 4; justify-self: start; }
+.op-sec-total { font-size: 18px; font-weight: 600; color: var(--op-steel); }
+
+/* Tints per section (palette: glow blue, slate, warm sand, indigo, green from the approval badge) */
+.op-tone-tecnico        { --tone: #1e5a8a; --tone-bg: #e3eef8; --tone-ring: #c6dcf0; }
+.op-tone-tecnico-espera { --tone: #3e5164; --tone-bg: #e6ebf0; --tone-ring: #d2dae2; }
+.op-tone-material       { --tone: #8a6a2f; --tone-bg: #f5eddc; --tone-ring: #e6d7b6; }
+.op-tone-estrada        { --tone: #5146a6; --tone-bg: #ebe8f8; --tone-ring: #d5cff0; }
+.op-tone-verificacao    { --tone: #1d7a45; --tone-bg: #e1f2e8; --tone-ring: #c2e3cf; }
+.op-tone-fechadas       { --tone: #4c5561; --tone-bg: #eceff2; --tone-ring: #d9dee3; }
+[data-theme="dark"] .op-tone-tecnico        { --tone: #8fc2ee; --tone-bg: #20374c; --tone-ring: #2f4f69; }
+[data-theme="dark"] .op-tone-tecnico-espera { --tone: #b7c4d1; --tone-bg: #2b3844; --tone-ring: #3b4a58; }
+[data-theme="dark"] .op-tone-material       { --tone: #e2c383; --tone-bg: #3b3322; --tone-ring: #54482d; }
+[data-theme="dark"] .op-tone-estrada        { --tone: #b9b1f0; --tone-bg: #2c2a4a; --tone-ring: #403d68; }
+[data-theme="dark"] .op-tone-verificacao    { --tone: #8fd8ac; --tone-bg: #1f3a2c; --tone-ring: #2c5440; }
+[data-theme="dark"] .op-tone-fechadas       { --tone: #c3cad2; --tone-bg: #2b333b; --tone-ring: #3b454f; }
+
+.op-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--tone-bg);
+  box-shadow: inset 0 0 0 1px var(--tone-ring), 0 1px 2px rgba(19, 27, 36, 0.05);
+}
+.op-chip-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--op-surface);
+  color: var(--tone);
+  box-shadow: 0 1px 2px rgba(19, 27, 36, 0.10), inset 0 -1px 0 rgba(19, 27, 36, 0.04);
+}
+.op-chip-title { font-size: 21px; font-weight: 600; letter-spacing: -0.005em; color: var(--tone); padding-right: 2px; }
+.op-chip-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--tone);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 2px rgba(19, 27, 36, 0.18);
+}
+[data-theme="dark"] .op-chip-count { color: #111a22; }
+
+/* One rounded block per section, hairline separators, soft shadow on the block (outline as shadow: takes no layout space) */
+.op-rows {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 0;
+  border-radius: 14px;
+  background: var(--op-surface);
+  box-shadow:
+    0 0 0 1px var(--op-outline),
+    0 1px 1px rgba(19, 27, 36, 0.03),
+    0 2px 6px -2px rgba(19, 27, 36, 0.08),
+    0 10px 22px -16px rgba(19, 27, 36, 0.22);
+}
+.op-pill {
+  position: relative;
+  align-items: center;
+  min-height: 48px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  border: 0;
+  border-bottom: 1px solid var(--op-row-line);
+  border-radius: 0;
+  background: var(--op-surface);
+  font-size: 19px;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color .12s ease;
+}
+.op-pill:first-child { border-radius: 13px 13px 0 0; }
+.op-pill:last-child { border-radius: 0 0 13px 13px; border-bottom: 0; }
+.op-pill:only-child { border-radius: 13px; border-bottom: 0; }
+.op-pill:nth-child(even) { background: var(--op-zebra); }
+.op-pill:hover { background: var(--row-hover); box-shadow: inset 3px 0 0 var(--glow); }
+.op-pill .op-brand { font-weight: 700; color: var(--op-ink); }
+.op-pill .op-value { font-weight: 700; font-size: 20px; color: var(--glow-deep); }
+.op-row-link::after { content: ""; position: absolute; inset: 0; }
+.op-row-link:focus-visible::after { outline: 2px solid var(--glow); outline-offset: -3px; border-radius: 8px; }
+
+/* «Técnicos agora» card */
+[data-testid="tecnicos-agora"] {
+  border: 1px solid var(--op-hairline) !important;
+  border-radius: var(--op-radius) !important;
+  box-shadow: var(--op-shadow);
+  padding: 20px !important;
+}
+[data-testid="tecnicos-agora"] li {
+  border-color: var(--op-hairline) !important;
+  border-radius: 14px !important;
+  padding: 12px 14px !important;
+}
+
+/* ---------- Menu (sidebar) ---------- */
+aside.no-print > div,
+[data-slot="sheet-content"] > div {
+  background: linear-gradient(180deg, #16202b 0%, var(--charcoal) 100%);
+}
+nav[aria-label="Menu da gestão"] a,
+nav[aria-label="Menu da gestão"] > div > button {
+  position: relative;
+  border-radius: 12px;
+  margin: 2px 4px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 17px;
+}
+nav[aria-label="Menu da gestão"] a:hover,
+nav[aria-label="Menu da gestão"] button:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+nav[aria-label="Menu da gestão"] a.bg-white\/15 { background: rgba(66, 138, 200, 0.22) !important; color: #fff; }
+nav[aria-label="Menu da gestão"] a.bg-white\/15::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--glow);
+}
+aside.no-print .border-white\/10 { border-color: rgba(255, 255, 255, 0.08); }
+aside.no-print > div > div:last-child,
+[data-slot="sheet-content"] > div > div:last-child { padding: 8px; }
+aside.no-print .bg-\[var\(--glow\)\],
+aside.no-print .bg-\[var\(--glow-deep\)\] { border-radius: 12px; margin: 3px; }
+
+/* ---------- Every page: rows of tables and lists get a light-blue hover shade ----------
+   Only the row background is tinted (inputs inside editable tables keep their own look). Print is unaffected.
+   Not on header rows, group header rows, the document paper (print-keep) or the home board (own hover). */
+@media screen and (hover: hover) {
+  main tbody > tr:not(.print-keep *):not(:has(> td[colspan])):not(.no-row-hover):hover {
+    background-color: var(--row-hover) !important;
+  }
+  main :is(ul, ol).divide-y:not(.print-keep *) > li:hover,
+  main :is(ul, ol).divide-y:not(.print-keep *) > li > a:hover {
+    background-color: var(--row-hover) !important;
+  }
+  main tbody > tr { transition: background-color .12s ease; }
+}
+[data-theme="dark"] .op-pill .op-value { color: #8fc2ee; }

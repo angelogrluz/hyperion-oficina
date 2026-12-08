@@ -3,7 +3,7 @@ import { isWaiting, WAITING_LABEL, type Assignment, type Waiting } from "@/lib/w
 export type BoardOrder = { id: string; status: string };
 export type BoardTechnician = { id: string; name: string };
 
-export type BoardSectionKey = `tecnico:${string}` | "aguarda_tecnico" | "aguarda_material" | "aguarda_verificacao" | "fechadas";
+export type BoardSectionKey = `tecnico:${string}` | "aguarda_tecnico" | "aguarda_material" | "teste_estrada" | "aguarda_verificacao" | "fechadas";
 
 export type BoardSection<T> = { key: BoardSectionKey; title: string; kind: "tecnico" | "espera" | "fechadas"; rows: T[] };
 
@@ -16,12 +16,13 @@ export type BoardSection<T> = { key: BoardSectionKey; title: string; kind: "tecn
 export function sectionFor(waiting: Waiting | "" | undefined, technicianId: string, technicianIds: Set<string>): BoardSectionKey {
   if (waiting === "verificacao") return "aguarda_verificacao";
   if (waiting === "material") return "aguarda_material";
+  if (waiting === "estrada") return "teste_estrada";
   if (waiting === "tecnico") return "aguarda_tecnico";
   if (technicianId && technicianIds.has(technicianId)) return `tecnico:${technicianId}`;
   return "aguarda_tecnico";
 }
 
-/** Groups rows in the order: one section per technician, Aguarda técnico, Aguarda material, Aguarda verificação. */
+/** Groups rows in the order: one section per technician, Aguarda técnico, Aguarda material, Teste de estrada, Aguarda verificação. */
 export function buildBoard<T extends BoardOrder>(
   rows: T[],
   assignments: Assignment[],
@@ -33,6 +34,7 @@ export function buildBoard<T extends BoardOrder>(
     ...technicians.map((item): BoardSection<T> => ({ key: `tecnico:${item.id}`, title: item.name, kind: "tecnico", rows: [] })),
     { key: "aguarda_tecnico", title: WAITING_LABEL.tecnico, kind: "espera", rows: [] },
     { key: "aguarda_material", title: WAITING_LABEL.material, kind: "espera", rows: [] },
+    { key: "teste_estrada", title: WAITING_LABEL.estrada, kind: "espera", rows: [] },
     { key: "aguarda_verificacao", title: WAITING_LABEL.verificacao, kind: "espera", rows: [] },
   ];
   const fechadas: BoardSection<T> = { key: "fechadas", title: "Processo fechado, por faturar", kind: "fechadas", rows: [] };
@@ -48,4 +50,9 @@ export function buildBoard<T extends BoardOrder>(
     index.get(key)!.rows.push(row);
   }
   return fechadas.rows.length ? [...sections, fechadas] : sections;
+}
+
+/** Sections that have at least one obra: a section with no obras (technician or state) is not shown on the home page. */
+export function visibleSections<T>(sections: Array<BoardSection<T>>): Array<BoardSection<T>> {
+  return sections.filter((section) => section.rows.length > 0);
 }

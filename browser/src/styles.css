@@ -1,4 +1,5 @@
 @import "../../app/globals.css";
+@import "../../app/home-look.css";
 @source "../../components";
 @source "../../app";
 @source ".";

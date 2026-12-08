@@ -7,6 +7,7 @@ import { readTheme, subscribeTheme } from "@/lib/theme";
 import { pinMatches, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { readSession } from "@/browser/src/shims/auth";
 import { recordPath } from "@/lib/nav-history";
+import { paceClass } from "@/lib/pace";
 import {
   assignTechnician,
   finishWork,
@@ -263,13 +264,6 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   );
 }
 
-function paceClass(elapsed: number, hours: number | null) {
-  if (hours == null || hours <= 0) return "";
-  const estimate = hours * 3_600_000;
-  if (elapsed >= estimate) return "text-[#d64545]";
-  if (elapsed >= estimate * 0.9) return "text-[#b8860b]";
-  return "text-[#1f9d55]";
-}
 
 function TechnicianTable({ users, orders, services, now }: { users: Array<{ id: string; name: string }>; orders: OficinaOrder[]; services: Array<{ id: string; name: string }>; now: number }) {
   return (
@@ -331,12 +325,28 @@ export function TechnicianStatus({ orders }: { orders: OficinaOrder[] }) {
         {techs.map((tech) => {
           const open = openLog(tech.id);
           if (!open) return <li key={tech.id} data-testid="tecnico-livre" className="rounded-xl border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-[17px] text-[var(--text)]"><span className="font-semibold">{tech.name}</span> · Livre</li>;
-          const elapsed = formatClock(personMs(tech.id, open.kind, open.targetId, now));
+          const elapsedMs = personMs(tech.id, open.kind, open.targetId, now);
+          const elapsed = formatClock(elapsedMs);
+          const order = open.kind === "obra" ? orders.find((item) => item.id === open.targetId) : null;
           const place = open.kind === "interno"
             ? services.find((service) => service.id === open.targetId)?.name ?? "Serviço interno"
-            : orders.find((item) => item.id === open.targetId);
-          const label = typeof place === "string" || !place ? place || "Serviço" : `${place.clientName} · ${place.plate} · ${place.number}`;
-          return <li key={tech.id} data-testid="tecnico-ocupado" className="rounded-xl bg-[var(--mist)] px-3 py-2 text-[17px] text-[var(--text)]"><span className="font-semibold">{tech.name}</span><span className="mt-1 block">{label}</span><span className="text-[22px] font-semibold tabular-nums text-[var(--glow)]">{elapsed}</span></li>;
+            : order;
+          const label = typeof place === "string" || !place
+            ? place || "Serviço"
+            : [place.vehicle, place.number].filter(Boolean).join(" · ") || place.plate;
+          // Estimated time = labour hours of the obra (same source as «Tempo estipulado» in Modo oficina).
+          const hours = order?.serviceHours ?? null;
+          const pace = order ? paceClass(elapsedMs, hours) : "";
+          return (
+            <li key={tech.id} data-testid="tecnico-ocupado" className="rounded-xl bg-[var(--mist)] px-3 py-2 text-[17px] text-[var(--text)]">
+              <span className="font-semibold">{tech.name}</span>
+              <span className="mt-1 block">{label}</span>
+              <span className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
+                <span data-testid="tecnico-decorrido" className={`text-[22px] font-semibold ${pace}`}>{elapsed}</span>
+                {order && hours ? <span data-testid="tecnico-estipulado" className="text-[17px] text-[var(--steel)]">/ {formatClock(hours * 3_600_000)}<span className="sr-only"> tempo estipulado</span></span> : null}
+              </span>
+            </li>
+          );
         })}
       </ul>
     </aside>

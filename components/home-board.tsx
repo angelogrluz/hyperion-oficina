@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { BoardSection } from "@/lib/home-board";
+import { Clock3, Lock, Package, Route, ShieldCheck, UserRound } from "lucide-react";
+import { visibleSections, type BoardSection } from "@/lib/home-board";
 import { formatEUR } from "@/lib/format";
 
 export type HomeRow = {
@@ -15,54 +16,70 @@ export type HomeRow = {
   total: number;
 };
 
-/** Open obras as grouped lists: marca, modelo, cliente and valor. Clicking a row opens the obra. */
+function SectionIcon({ section }: { section: BoardSection<HomeRow> }) {
+  if (section.kind === "tecnico") return <UserRound className="size-5" aria-hidden />;
+  if (section.key === "aguarda_material") return <Package className="size-5" aria-hidden />;
+  if (section.key === "teste_estrada") return <Route className="size-5" aria-hidden />;
+  if (section.key === "aguarda_verificacao") return <ShieldCheck className="size-5" aria-hidden />;
+  if (section.kind === "fechadas") return <Lock className="size-5" aria-hidden />;
+  return <Clock3 className="size-5" aria-hidden />;
+}
+
+/** Soft tint per section; the colours live in app/home-look.css. */
+function toneOf(section: BoardSection<HomeRow>) {
+  if (section.kind === "tecnico") return "tecnico";
+  if (section.key === "aguarda_material") return "material";
+  if (section.key === "teste_estrada") return "estrada";
+  if (section.key === "aguarda_verificacao") return "verificacao";
+  if (section.kind === "fechadas") return "fechadas";
+  return "tecnico-espera";
+}
+
+/**
+ * Open obras grouped by technician and waiting state: marca, modelo, cliente and valor.
+ * Each section is a tinted chip (icon, name, count, total) above one rounded block of rows with hairline separators.
+ * Sections with no obras are not shown. Clicking a row opens the obra.
+ * The header row, the section header rows and the data rows share one grid, so the columns and the right edge of the
+ * values line up exactly.
+ */
 export function HomeBoard({ sections }: { sections: Array<BoardSection<HomeRow>> }) {
   const router = useRouter();
+  const shown = visibleSections(sections);
+  if (shown.length === 0) return <p className="op-empty" data-testid="quadro-obras">Nenhuma obra em curso.</p>;
   return (
-    <div className="grid gap-5" data-testid="quadro-obras">
-      {sections.map((section) => {
+    <div className="op-board2" data-testid="quadro-obras">
+      <div className="op-cols" aria-hidden>
+        <span>Marca</span>
+        <span>Modelo</span>
+        <span>Cliente</span>
+        <span className="op-num">Valor</span>
+      </div>
+      {shown.map((section) => {
         const sum = section.rows.reduce((total, row) => total + row.total, 0);
         return (
-          <section key={section.key} data-testid={`secao-${section.key}`} aria-label={section.title}>
-            <div className="flex items-baseline justify-between gap-3 border-b-2 border-[var(--charcoal)] pb-1">
-              <h2 className="text-[24px] font-bold text-[var(--charcoal)]">
-                {section.title} <span className="text-[19px] font-semibold text-[var(--steel)]">({section.rows.length})</span>
-              </h2>
-              {section.rows.length ? <span className="text-[19px] font-semibold tabular-nums text-[var(--steel)]">{formatEUR(sum)}</span> : null}
-            </div>
-            {section.rows.length === 0 ? (
-              <p className="px-1 py-2 text-[18px] text-[var(--steel)]">Nenhuma obra.</p>
-            ) : (
-              <table className="w-full border-collapse text-[19px]">
-                <thead>
-                  <tr className="text-left text-[16px] tracking-wide text-[var(--steel)] uppercase">
-                    <th className="w-[20%] px-2 py-1.5 font-semibold">Marca</th>
-                    <th className="w-[24%] px-2 py-1.5 font-semibold">Modelo</th>
-                    <th className="px-2 py-1.5 font-semibold">Cliente</th>
-                    <th className="w-[16%] px-2 py-1.5 text-right font-semibold">Valor</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {section.rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      data-testid="linha-obra"
-                      className="cursor-pointer border-t border-[var(--line)] bg-white hover:bg-[var(--mist)]"
-                      onClick={() => router.push(row.href)}
-                    >
-                      <td className="px-2 py-2.5 font-semibold">
-                        <Link href={row.href} className="block text-[var(--charcoal)]" onClick={(event) => event.stopPropagation()}>
-                          {row.brand || <span className="font-normal text-[var(--steel)]">sem viatura</span>}
-                        </Link>
-                      </td>
-                      <td className="px-2 py-2.5">{row.model}</td>
-                      <td className="px-2 py-2.5">{row.client}</td>
-                      <td className="px-2 py-2.5 text-right font-semibold tabular-nums">{formatEUR(row.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+          <section key={section.key} className={`op-sec op-tone-${toneOf(section)}`} data-testid={`secao-${section.key}`} aria-label={section.title}>
+            <header className="op-sec-head">
+              <span className="op-chip">
+                <span className="op-chip-icon"><SectionIcon section={section} /></span>
+                <h2 className="op-chip-title">{section.title}</h2>
+                <span className="op-chip-count" aria-label={`${section.rows.length} obras`}>{section.rows.length}</span>
+              </span>
+              <span className="op-sec-total tabular-nums">{formatEUR(sum)}</span>
+            </header>
+            <ul className="op-rows">
+              {section.rows.map((row) => (
+                <li key={row.id} data-testid="linha-obra" className="op-pill" onClick={() => router.push(row.href)}>
+                  <span className="op-brand">
+                    <Link href={row.href} className="op-row-link" onClick={(event) => event.stopPropagation()}>
+                      {row.brand || <span className="font-normal text-[var(--steel)]">sem viatura</span>}
+                    </Link>
+                  </span>
+                  <span>{row.model}</span>
+                  <span>{row.client || "Consumidor final"}</span>
+                  <span className="op-num op-value tabular-nums">{formatEUR(row.total)}</span>
+                </li>
+              ))}
+            </ul>
           </section>
         );
       })}
