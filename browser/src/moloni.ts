@@ -21,7 +21,7 @@ export type MoloniStatus = {
   testMode?: boolean;
   hasSecret?: boolean;
   companies?: Array<{ id: string; name: string }>;
-  series?: Array<{ id: string; name: string }>;
+  series?: Array<{ id: string; name: string; creditNote?: boolean | null }>;
   taxes?: Array<{ id: string; name: string; value: number }>;
   paymentMethods?: Array<{ id: string; name: string }>;
   error?: string;

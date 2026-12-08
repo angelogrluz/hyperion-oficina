@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { can, readCurrentUserId, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { assignTechnician, formatClock, readLogs, subscribeOps, technicianOf, workedMs } from "@/lib/workshop-ops";
 import Link from "next/link";
@@ -394,7 +394,7 @@ export function FolhaView({
   useEffect(() => {
     onClientRef.current = onClient;
   }, [onClient]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setSidebar(
       <div className="grid gap-2 text-xs">
         <button
@@ -488,7 +488,9 @@ export function FolhaView({
   useEffect(() => {
     headerActions.current = { onDateIn, setPromiseQuote, setPromiseDelivery };
   }, [onDateIn]);
-  useEffect(() => {
+  // Layout effect: the header and side panel must be in place before the first paint. Set from a normal effect they
+  // arrived a moment later and pushed the whole sheet down 48 px under the pointer (the first click missed).
+  useLayoutEffect(() => {
     setHeader(
       <div className="flex h-12 w-full items-stretch gap-px bg-[#e4e6ea] px-1 py-1 shadow-[0_1px_2px_rgba(34,39,42,.12)]">
         <div className="flex min-w-[13.5rem] flex-[1.15] items-center gap-1.5 bg-[#f4f6f8] px-2">

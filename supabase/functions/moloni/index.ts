@@ -240,7 +240,10 @@ async function catalog(admin: Admin, companyId: string) {
     jobs.push(["taxes/getAll", { company_id: moloniCompanyId }]);
     jobs.push(["paymentMethods/getAll", { company_id: moloniCompanyId }]);
   }
-  const settled = await Promise.allSettled(jobs.map(([path, fields]) => moloniList(row.token, path, fields)));
+  const [settled, ncTypeId] = await Promise.all([
+    Promise.allSettled(jobs.map(([path, fields]) => moloniList(row.token, path, fields))),
+    moloniCompanyId ? creditTypeId(row.token) : Promise.resolve(null),
+  ]);
   const lists: Record<string, Array<Record<string, any>>> = {};
   const errors: string[] = [];
   settled.forEach((result, index) => {
@@ -255,7 +258,8 @@ async function catalog(admin: Admin, companyId: string) {
   });
   const out = {
     companies: (lists["companies/getAll"] ?? []).map(companyOption),
-    series: (lists["documentSets/getAll"] ?? []).map((item) => ({ id: String(item.document_set_id), name: String(item.name ?? item.document_set_id) })),
+    // creditNote: true when the series has credit notes registered with the tax authority, false when not, null when unknown.
+    series: (lists["documentSets/getAll"] ?? []).map((item) => ({ id: String(item.document_set_id), name: String(item.name ?? item.document_set_id), creditNote: creditTypeIn(item, ncTypeId) })),
     taxes: (lists["taxes/getAll"] ?? []).map((item) => ({ id: String(item.tax_id), name: `${item.name ?? "IVA"} ${item.value ?? ""}%`.trim(), value: Number(item.value ?? 0) })),
     paymentMethods: (lists["paymentMethods/getAll"] ?? []).map((item) => ({ id: String(item.payment_method_id), name: String(item.name ?? item.payment_method_id) })),
   };
@@ -528,22 +532,73 @@ async function invoiceProducts(token: string, companyKey: string, invoice: Recor
 // BEGIN credit-series (tested by lib/credit-series.test.ts)
 const CREDIT_SERIES_NAME = /^\s*(nc\b|nc\d|nota)|cr[eé]dito/i;
 
-// Series for credit notes. A credit note needs a series registered for that document type; the invoice's
-// series is not valid. Order: the workshop's setting, then what the program accepted before, then a series
-// whose name says it is for credit notes (only when there is exactly one, preferring the current year).
-function pickCreditSeries(sets: Array<Record<string, any>>, chosen: string, accepted: string[], year: string) {
+// A series can only carry a document type that was communicated to the tax authority (AT) for that combination.
+// documentSets/getAll lists those types in document_set_at_codes; the program refuses any other series.
+function atCodeEntries(set: Record<string, any>): Array<{ key: string; value: any }> | null {
+  const codes = set?.document_set_at_codes;
+  if (Array.isArray(codes)) return codes.map((value, index) => ({ key: String(index), value }));
+  if (codes && typeof codes === "object") return Object.entries(codes).map(([key, value]) => ({ key, value }));
+  return null;
+}
+
+/** true: the series has credit notes registered with the AT; false: it does not; null: the list says nothing. */
+function creditTypeIn(set: Record<string, any>, typeId: number | null): boolean | null {
+  const entries = atCodeEntries(set);
+  if (!entries) return null;
+  return entries.some(({ key, value }) => {
+    const ids = [value, value?.document_type_id, value?.type_id, value?.document_type?.document_type_id, typeof value === "object" ? null : key];
+    const saft = [value?.saft_code, value?.document_type?.saft_code, value?.document_type];
+    if (saft.some((code) => typeof code === "string" && code.trim().toUpperCase() === "NC")) return true;
+    return typeId !== null && ids.some((id) => (typeof id === "number" || (typeof id === "string" && /^\d+$/.test(id))) && Number(id) === typeId);
+  });
+}
+
+function seriesLabel(set: Record<string, any>) {
+  return `${String(set.name ?? set.document_set_id)} (${set.document_set_id})`;
+}
+
+// Series for credit notes. The invoice's series is never used. Order: the workshop's setting; then the series that
+// really have credit notes registered with the AT (and, when the program refused one before, the ones it named);
+// among those, the one whose name says credit notes (NC…), the current year first.
+function pickCreditSeries(sets: Array<Record<string, any>>, chosen: string, learned: string[], year: string, typeId: number | null = null) {
   const byId = (id: string) => sets.find((item) => String(item.document_set_id) === id);
   if (chosen && byId(chosen)) return { id: chosen };
   if (chosen) return { error: "A série das notas de crédito escolhida já não existe nesta empresa. Escolhe outra em Definições › Integrações. Nada foi emitido." };
-  let pool = accepted.map(byId).filter((item): item is Record<string, any> => Boolean(item));
-  if (!pool.length) pool = sets.filter((item) => CREDIT_SERIES_NAME.test(String(item.name ?? "")));
-  if (pool.length > 1) {
-    const current = pool.filter((item) => String(item.name ?? "").includes(year));
-    if (current.length === 1) pool = current;
+  const flags = sets.map((item) => creditTypeIn(item, typeId));
+  const known = flags.some((flag) => flag !== null);
+  const live = sets.filter((_, index) => flags[index] === true);
+  const named = sets.filter((item) => CREDIT_SERIES_NAME.test(String(item.name ?? "")));
+  const taught = learned.map(byId).filter((item): item is Record<string, any> => Boolean(item));
+  let pool = live;
+  if (taught.length && (!live.length || !live.some((item) => taught.includes(item)))) pool = taught;
+  else if (!live.length && !known) pool = named;
+  const list = (items: Array<Record<string, any>>) => items.map(seriesLabel).join(", ");
+  if (!pool.length) {
+    return { error: `Nenhuma série desta empresa tem notas de crédito registadas na AT${named.length ? ` (${list(named)} ainda não)` : ""}. Regista a série das notas de crédito no programa de faturação e volta a tentar. Nada foi emitido.` };
   }
-  if (pool.length === 1) return { id: String(pool[0].document_set_id) };
-  const names = (pool.length ? pool : []).map((item) => String(item.name ?? item.document_set_id)).join(", ");
-  return { error: `Escolhe a «Série de notas de crédito» em Definições › Integrações${names ? ` (séries possíveis: ${names})` : ""}. Nada foi emitido.` };
+  let nc = pool.filter((item) => CREDIT_SERIES_NAME.test(String(item.name ?? "")));
+  if (nc.length > 1) {
+    const current = nc.filter((item) => String(item.name ?? "").includes(year));
+    if (current.length === 1) nc = current;
+  }
+  if (nc.length === 1) return { id: String(nc[0].document_set_id) };
+  if (!nc.length && pool.length === 1) return { id: String(pool[0].document_set_id) };
+  if (!nc.length && named.length) {
+    return { error: `A série ${list(named)} não está registada na AT para notas de crédito. O programa só aceita ${list(pool)}. Regista-a no programa de faturação ou escolhe uma destas em Definições › Integrações › «Série de notas de crédito». Nada foi emitido.` };
+  }
+  return { error: `Escolhe a «Série de notas de crédito» em Definições › Integrações. Séries aceites: ${list(nc.length ? nc : pool)}. Nada foi emitido.` };
+}
+
+/** The program's id of the credit-note document type (saft code NC); null when it cannot be read. */
+async function creditTypeId(token: string): Promise<number | null> {
+  try {
+    const types = await moloniList(token, "documents/getAllDocumentTypes", { language_id: "1" });
+    const hit = types.find((item) => String(item.saft_code ?? "").trim().toUpperCase() === "NC");
+    return hit?.document_type_id ? Number(hit.document_type_id) : null;
+  } catch (error) {
+    console.error("[nc] document types", error instanceof Error ? error.message : String(error));
+    return null;
+  }
 }
 // END credit-series
 
@@ -559,6 +614,8 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
     const name = await companyNameOf(ready.token, companyKey);
     if (name) row.moloni_company_name = name;
   }
+  const started = Date.now();
+  const step = (label: string) => console.log("[nc] step", label, `${Date.now() - started}ms`);
   const dryRun = body.dry_run === true;
   const reason = String(body.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
   if (reason.length < 5) return { error: "Escreve o motivo da nota de crédito (é obrigatório por lei)." };
@@ -569,14 +626,30 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
   const orderNumber = String(body.order_number ?? "").trim();
   const appTotal = Number(body.total ?? NaN);
   const knownCredits = new Set((Array.isArray(body.known_ids) ? body.known_ids : []).map((id) => String(id)));
+  // The series is settled first (two quick calls): a wrong series is reported at once, before any slow lookups.
+  const today = lisbonToday();
+  const [allSets, ncTypeId] = await Promise.all([
+    moloniList(ready.token, "documentSets/getAll", { company_id: companyKey }),
+    creditTypeId(ready.token),
+  ]);
+  const learned = reserved(row.payment_map, NC_OK_KEY).split(",").filter(Boolean);
+  const series = pickCreditSeries(allSets, reserved(row.payment_map, NC_KEY), learned, today.slice(0, 4), ncTypeId);
+  step(`series ${"error" in series ? "none" : series.id}`);
+  if ("error" in series) return { error: series.error };
   const invoice = await findInvoiceForCredit(ready.token, companyKey, String(body.invoice_document_id ?? "").trim(), invoiceNumber);
+  step("invoice");
   if (!invoice?.document_id) return { error: `Não encontrei a fatura ${invoiceNumber} no programa de faturação. Nada foi emitido.` };
   const saft = String(invoice?.document_type?.saft_code ?? "").toUpperCase();
   if (saft && !INVOICE_TYPES.has(saft)) return { error: `O documento ${invoiceNumber} não é uma fatura. Nada foi emitido.` };
   if (Number(invoice.status ?? 0) !== 1) return { error: `A fatura ${invoiceNumber} ainda é um rascunho no programa de faturação. Só se credita uma fatura emitida.` };
-  const products = await invoiceProducts(ready.token, companyKey, invoice);
+  const [products, taxes, prior] = await Promise.all([
+    invoiceProducts(ready.token, companyKey, invoice),
+    moloniList(ready.token, "taxes/getAll", { company_id: companyKey }),
+    // An earlier attempt that created the document but failed before the app saved it is looked up here.
+    moloniList(ready.token, "creditNotes/getAll", { company_id: companyKey, customer_id: String(invoice.customer_id ?? ""), year: today.slice(0, 4), qty: "50", offset: "0" }).catch(() => [] as Array<Record<string, any>>),
+  ]);
+  step("lines");
   if (!products.length) return { error: "Não consegui ler as linhas da fatura no programa de faturação. Nada foi emitido." };
-  const taxes = await moloniList(ready.token, "taxes/getAll", { company_id: companyKey });
   const rateOf = (taxId: unknown) => Number(taxes.find((item) => String(item.tax_id) === String(taxId))?.value ?? NaN);
   const used = new Set<number>();
   const planned: Array<{ product: Record<string, any>; qty: number; rate: number; taxes: Array<Record<string, any>> }> = [];
@@ -608,15 +681,10 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
     return { error: `O total a creditar (${eur(expected.total)}) não bate com o que a aplicação mostra (${Number.isFinite(appTotal) ? eur(appTotal) : "—"}). Nada foi emitido.` };
   }
   const invoiceDisplay = formatNumber(invoice, String(invoice.document_id));
-  const today = lisbonToday();
   const params = new URLSearchParams();
   params.set("company_id", companyKey);
   params.set("date", today);
-  // The series comes from the setting, never from the invoice; document_set_wsat_id is not sent (the program derives it).
-  const allSets = await moloniList(ready.token, "documentSets/getAll", { company_id: companyKey });
-  const accepted = reserved(row.payment_map, NC_OK_KEY).split(",").filter(Boolean);
-  const series = pickCreditSeries(allSets, reserved(row.payment_map, NC_KEY), accepted, today.slice(0, 4));
-  if ("error" in series) return { error: series.error };
+  // document_set_wsat_id is not sent: the program derives it from the series and the document type.
   params.set("document_set_id", series.id);
   params.set("customer_id", String(invoice.customer_id ?? ""));
   params.set("our_reference", orderNumber || String(invoice.our_reference ?? ""));
@@ -656,14 +724,19 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
   };
   console.log("[nc] plan", JSON.stringify({ ...summary, dryRun, testMode, demoAccount }));
   // An earlier attempt that created the document but failed before the app saved it: reuse it, never issue twice.
-  const prior = await moloniList(ready.token, "creditNotes/getAll", { company_id: companyKey, customer_id: String(invoice.customer_id ?? ""), year: today.slice(0, 4), qty: "50", offset: "0" }).catch(() => [] as Array<Record<string, any>>);
+  // Only drafts and today's notes can be that attempt, so only those are opened (in parallel).
   let documentId = "";
   let reused = false;
-  for (const item of prior.sort((a, b) => Number(b.document_id) - Number(a.document_id)).slice(0, 10)) {
-    const id = String(item.document_id ?? "");
-    if (!id || knownCredits.has(id) || ![0, 1].includes(Number(item.status ?? -1))) continue;
-    const one = await moloniPost(ready.token, "documents/getOne", new URLSearchParams({ company_id: companyKey, document_id: id })).catch(() => item);
-    if (!linkedTo(one, String(invoice.document_id))) continue;
+  const candidates = prior
+    .filter((item) => item?.document_id && !knownCredits.has(String(item.document_id)) && [0, 1].includes(Number(item.status ?? -1))
+      && (Number(item.status) === 0 || String(item.date ?? "").slice(0, 10) === today))
+    .sort((a, b) => Number(b.document_id) - Number(a.document_id))
+    .slice(0, 5);
+  const opened = await Promise.all(candidates.map((item) => moloniPost(ready.token, "documents/getOne", new URLSearchParams({ company_id: companyKey, document_id: String(item.document_id) })).catch(() => item)));
+  step(`prior ${candidates.length}`);
+  for (const one of opened) {
+    const id = String(one.document_id ?? "");
+    if (!id || !linkedTo(one, String(invoice.document_id))) continue;
     const sameTotal = Math.abs(Number(one.net_value ?? 0) - expected.total) <= 0.004;
     const draft = Number(one.status ?? 0) === 0;
     const recent = String(one.date ?? "").slice(0, 10) === today;
@@ -679,6 +752,7 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
     }
   }
   if (dryRun) return { dryRun: true, ...summary, testMode, demoAccount };
+  if (!documentId && Date.now() - started > 80_000) return { error: "O programa de faturação está muito lento. Nada foi emitido: tenta outra vez dentro de uns minutos." };
   if (!documentId) {
     let created: Record<string, any>;
     try {
@@ -691,8 +765,8 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
         const ids = list[1].split(",").map((item) => item.trim()).filter(Boolean);
         const stored = { ...cleanPayments(row.payment_map), ...(reserved(row.payment_map, NC_KEY) ? { [NC_KEY]: reserved(row.payment_map, NC_KEY) } : {}), [NC_OK_KEY]: ids.join(",") };
         await admin.from("moloni_connections").update({ payment_map: stored }).eq("company_id", companyId);
-        const names = ids.map((id) => String(allSets.find((item) => String(item.document_set_id) === id)?.name ?? id)).join(", ");
-        return { error: `A série escolhida (${series.id}) não serve para notas de crédito. Séries aceites: ${names}. Escolhe uma em Definições › Integrações › «Série de notas de crédito». Nada foi emitido.` };
+        const label = (id: string) => { const set = allSets.find((item) => String(item.document_set_id) === id); return set ? seriesLabel(set) : id; };
+        return { error: `A série ${label(series.id)} não serve para notas de crédito. Séries aceites: ${ids.map(label).join(", ")}. Escolhe uma em Definições › Integrações › «Série de notas de crédito». Nada foi emitido.` };
       }
       throw error;
     }

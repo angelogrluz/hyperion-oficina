@@ -24,7 +24,7 @@ export function IntegrationsPanel() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [companies, setCompanies] = useState<Array<{ id: string; name: string }>>([]);
-  const [series, setSeries] = useState<Array<{ id: string; name: string }>>([]);
+  const [series, setSeries] = useState<Array<{ id: string; name: string; creditNote?: boolean | null }>>([]);
   const [taxes, setTaxes] = useState<Array<{ id: string; name: string }>>([]);
   const [methods, setMethods] = useState<Array<{ id: string; name: string }>>([]);
   const [company, setCompany] = useState("");
@@ -177,10 +177,14 @@ export function IntegrationsPanel() {
             <Series
               label="Série de notas de crédito"
               value={seriesNotaCredito}
-              options={series.map((item) => (creditAccepted.includes(item.id) ? { ...item, name: `${item.name} (aceite para notas de crédito)` } : item))}
+              options={series.map((item) => {
+                const ok = item.creditNote === true || (item.creditNote == null && creditAccepted.includes(item.id));
+                const no = item.creditNote === false || (item.creditNote == null && creditAccepted.length > 0 && !creditAccepted.includes(item.id));
+                return ok ? { ...item, name: `${item.name} (${item.id}) · aceite para notas de crédito` } : no ? { ...item, name: `${item.name} (${item.id}) · sem registo na AT para notas de crédito` } : { ...item, name: `${item.name} (${item.id})` };
+              })}
               onChange={setSeriesNotaCredito}
               empty="Automática (a série própria das notas de crédito)"
-              hint={creditAccepted.length ? "O programa já indicou quais as séries que aceita para notas de crédito: escolhe uma delas." : "A série das faturas não serve: as notas de crédito precisam da sua própria série."}
+              hint={series.some((item) => item.creditNote === false) ? "Só servem as séries com registo na AT para notas de crédito. Se a série NC não aparece como aceite, regista-a no programa de faturação." : "A série das faturas não serve: as notas de crédito precisam da sua própria série registada na AT."}
             />
             <label className="grid gap-1 text-[15px] font-medium">IVA por defeito
               <select className="h-11 rounded-lg border border-[var(--line)] bg-white px-2" value={taxId} onChange={(event) => setTaxId(event.target.value)}>
