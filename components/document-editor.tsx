@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
-import { convertQuote, issueInvoice, issueQuote, markOrderPaid, saveOrder, saveQuote } from "@/app/actions/documents";
+import { convertQuote, issueInvoice, issueQuote, markOrderPaid, restoreAfterFailedInvoice, saveOrder, saveQuote } from "@/app/actions/documents";
+import { consumerLimitError } from "@/lib/consumidor";
 import { lookupPlate } from "@/app/actions/plates";
 import { commitStockEntry, removeStockEntry } from "@/app/actions/purchases";
 import { ensureConsumidorFinal, saveClient, saveSupplier, saveVehicle } from "@/app/actions/records";
@@ -722,7 +723,7 @@ export function DocumentEditor({
     if (revision === 0) return;
     const timer = window.setTimeout(() => {
       void flushRef.current({ silent: true, navigate: false });
-    }, 1200);
+    }, 2500);
     return () => window.clearTimeout(timer);
   }, [revision, documentId, locked, mode]);
 
@@ -1285,11 +1286,36 @@ export function DocumentEditor({
                   const needsClose = status !== "concluida";
                   const needsSave = dirty || needsClose;
                   const fail = (message: string) => writeInvoiceDialog(key, { payment: method, error: message, busy: false });
+                  // Checks that can fail run BEFORE the obra is closed, so a refused invoice never leaves it closed.
+                  if (billingMode && billingMode !== "simulacao" && !billing.payments[method]) {
+                    fail(`«${method}» ainda não está associado a um método de pagamento em Definições › Integrações.`);
+                    return;
+                  }
+                  const checkLines = payloadLines().filter((line): line is NonNullable<typeof line> => line !== null);
+                  if (!checkLines.length) {
+                    fail("Adiciona pelo menos uma linha válida antes de faturar.");
+                    return;
+                  }
+                  const limit = consumerLimitError(selectedClient ?? null, checkLines);
+                  if (limit) {
+                    fail(limit);
+                    return;
+                  }
+                  const orderId: string = documentId;
+                  const previous = { status, dateOut: dateOut ? dateOut : (initial.dateOut || null) };
                   writeInvoiceDialog(key, { payment: method, error: null, busy: true });
                   void (async () => {
+                    let issuedHere = false;
+                    // The obra was closed only to be invoiced: put it back when no invoice was issued.
+                    const reopen = async () => {
+                      if (!needsClose) return;
+                      await restoreAfterFailedInvoice(orderId, { status: previous.status, dateOut: previous.dateOut ? new Date(previous.dateOut).toISOString() : null }).catch(() => undefined);
+                      setStatus(previous.status);
+                    };
                     try {
                       const saved = needsSave ? await flush({ silent: true, navigate: false, ...(needsClose ? { statusOverride: "concluida" } : {}) }) : { ok: true as const, id: documentId };
                       if (!saved.ok) {
+                        await reopen();
                         fail("Não foi possível gravar a folha antes de faturar. Revê os erros e tenta outra vez.");
                         return;
                       }
@@ -1300,6 +1326,7 @@ export function DocumentEditor({
                         const detail = (event as CustomEvent<{ orderId: string; number: string }>).detail;
                         if (!detail || detail.orderId !== saved.id) return;
                         announced = true;
+                        issuedHere = true;
                         writeInvoiceDialog(key, null);
                         toast.loading(`Fatura ${shown(detail.number)} emitida. A gravar na obra…`, { id: toastId });
                       };
@@ -1311,6 +1338,7 @@ export function DocumentEditor({
                         window.removeEventListener("oficinaplan:invoice-issued", onIssued);
                       }
                       if (!result.ok) {
+                        if (!announced) await reopen();
                         if (announced) toast.error(`${result.error} A fatura já existe: volta a carregar em Faturar para a associar sem emitir outra.`, { id: toastId, duration: 20000 });
                         else fail(result.error);
                         return;
@@ -1320,6 +1348,7 @@ export function DocumentEditor({
                       const warning = "warning" in result ? (result as { warning?: string | null }).warning : null;
                       if (warning) toast.warning(warning, { duration: 15000 });
                     } catch (failure) {
+                      if (!issuedHere) await reopen();
                       fail(failure instanceof Error && failure.message ? failure.message : "Não foi possível emitir a fatura.");
                     }
                   })();

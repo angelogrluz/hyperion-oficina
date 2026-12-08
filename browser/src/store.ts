@@ -21,7 +21,7 @@ import {
   salePrice,
   stockDelta,
 } from "@/lib/domain";
-import { CONSUMIDOR_FINAL } from "@/lib/consumidor";
+import { CONSUMIDOR_FINAL, consumerLimitError } from "@/lib/consumidor";
 import { purchaseTypeMovesStock } from "@/src/config";
 import { issueMoloniInvoice, issueMoloniQuote, SHEET_PAYMENTS } from "@/lib/moloni/service";
 import { issueCloudCreditNote, issueCloudDocument } from "@/browser/src/moloni";
@@ -351,7 +351,8 @@ async function persistCloud(draft: Snapshot) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await saveCompanyState(snapshotPayload(current));
-      baseSnapshot = structuredClone(current);
+      // `current` is never changed in place afterwards (every update works on its own copy), so no second deep copy.
+      baseSnapshot = current;
       return current;
     } catch (error) {
       if (!(error instanceof RevisionConflict) || attempt === 2) throw error;
@@ -834,7 +835,8 @@ export async function saveOrderRecord(id: string | null, input: {
   let savedId = "";
   const stock: Record<string, number> = {};
   try {
-    const reservedOrder = id ? null : await serverNumber("OR");
+    // The next obra number is the highest one of the year in the loaded data + 1 (same format as the loaded obras).
+    // The server counter is not used: it restarts at «OR-<year>-0001» and ignores the imported numbers.
     await update((snap) => {
       const clientId = input.clientId || null;
       const vehicleId = input.vehicleId || null;
@@ -876,7 +878,7 @@ export async function saveOrderRecord(id: string | null, input: {
         const created: Order = {
           ...data,
           id: uid(),
-          number: reservedOrder ?? nextNumber(snap, "OR"),
+          number: nextNumber(snap, "OR"),
           invoiceNumber: null,
           invoiceProvider: null,
           invoiceIssuedAt: null,
@@ -1043,12 +1045,17 @@ export async function convertQuoteRecord(id: string) {
   return { ok: true as const, orderId };
 }
 
+function finalConsumerParty() {
+  return { id: "", name: CONSUMIDOR_FINAL.name, nif: CONSUMIDOR_FINAL.nif, phone: "", email: "", address: "", postalCode: "", city: "", notes: "", createdAt: "", updatedAt: "" } as Client;
+}
+
 function orderBundle(snap: Snapshot, orderId: string) {
   const order = snap.orders.find((item) => item.id === orderId);
   if (!order) return null;
-  const client = snap.clients.find((item) => item.id === order.clientId);
-  const vehicle = snap.vehicles.find((item) => item.id === order.vehicleId);
-  if (!client || !vehicle) return null;
+  // Client and vehicle are optional: no client means Consumidor final, no vehicle means a sale without one
+  // (for example only a part).
+  const client = snap.clients.find((item) => item.id === order.clientId) ?? finalConsumerParty();
+  const vehicle = snap.vehicles.find((item) => item.id === order.vehicleId) ?? null;
   const lines = snap.lines
     .filter((line) => line.orderId === orderId)
     .sort((a, b) => a.position - b.position)
@@ -1095,7 +1102,7 @@ function moloniPayload(bundle: NonNullable<ReturnType<typeof orderBundle>>, sequ
 export async function issueQuoteRecord(orderId: string) {
   const snap = await readSnapshot();
   const bundle = orderBundle(snap, orderId);
-  if (!bundle) return { ok: false as const, error: "Indique o cliente e a viatura antes de gerar o orçamento." };
+  if (!bundle || !snap.orders.find((item) => item.id === orderId)?.clientId || !bundle.vehicle) return { ok: false as const, error: "Indique o cliente e a viatura antes de gerar o orçamento." };
   if (bundle.lines.length === 0) return { ok: false as const, error: "A folha não tem linhas." };
   if (bundle.order.quoteNumber) {
     return {
@@ -1140,6 +1147,18 @@ export async function issueQuoteRecord(orderId: string) {
   return { ok: true as const, documentNumber: issued.documentNumber, url };
 }
 
+/** Restores an obra that was closed only to be invoiced when the invoice was not issued. */
+export async function restoreOrderAfterFailedInvoice(orderId: string, previous: { status: string; dateOut: string | null }) {
+  await update((snap) => {
+    const order = snap.orders.find((item) => item.id === orderId);
+    // Never touch an invoiced obra; only undo the close that the failed attempt made.
+    if (!order || order.invoiceNumber || order.status === "faturada") return;
+    order.status = previous.status;
+    order.dateOut = previous.dateOut;
+    order.updatedAt = stamp();
+  });
+}
+
 export async function issueInvoiceRecord(orderId: string, paymentMethod = "Transferência") {
   if (!SHEET_PAYMENTS.includes(paymentMethod as (typeof SHEET_PAYMENTS)[number])) {
     return { ok: false as const, error: "Escolha o modo de pagamento." };
@@ -1147,12 +1166,13 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
   const snap = await readSnapshot();
   const order = snap.orders.find((item) => item.id === orderId);
   if (!order) return { ok: false as const, error: "Ordem não encontrada." };
-  if (!order.clientId || !order.vehicleId) return { ok: false as const, error: "Indique o cliente e a viatura antes de faturar." };
   const bundle = orderBundle(snap, orderId);
   if (!bundle) return { ok: false as const, error: "Ordem não encontrada." };
   if (bundle.order.status === "faturada") return { ok: false as const, error: "Esta ordem já foi faturada." };
   if (bundle.order.status !== "concluida") return { ok: false as const, error: "Só é possível faturar uma ordem concluída." };
   if (bundle.lines.length === 0) return { ok: false as const, error: "A ordem não tem linhas para faturar." };
+  const limit = consumerLimitError(bundle.client, bundle.lines);
+  if (limit) return { ok: false as const, error: limit };
   const year = lisbonParts().year;
   let issued;
   try {
@@ -1752,7 +1772,6 @@ function fitsOpeningHours(startsAt: Date, durationMin: number) {
 export async function convertAppointmentRecord(id: string) {
   let orderId = "";
   try {
-    const reservedOrder = await serverNumber("OR");
     await update((snap) => {
       const item = snap.appointments.find((entry) => entry.id === id);
       if (!item) throw new Error("Marcação não encontrada.");
@@ -1760,7 +1779,7 @@ export async function convertAppointmentRecord(id: string) {
       if (!item.clientId || !item.vehicleId) throw new Error("Indica o cliente e a viatura antes de abrir a obra.");
       const created: Order = {
         id: uid(),
-        number: reservedOrder ?? nextNumber(snap, "OR"),
+        number: nextNumber(snap, "OR"),
         clientId: item.clientId,
         vehicleId: item.vehicleId,
         dateIn: dateOnly(lisbonParts().iso).toISOString(),
@@ -2240,7 +2259,7 @@ async function invoiceInto(snap: Snapshot, orderId: string, sequence: number, is
       problem: bundle.order.problem,
       notes: bundle.order.notes,
       client: bundle.client,
-      vehicle: bundle.vehicle,
+      vehicle: bundle.vehicle ?? { plate: "", brand: "", model: "", year: 0, vin: "", km: 0 },
       lines: bundle.lines,
     },
     workshop: snap.workshop,

@@ -306,6 +306,13 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   const lines = Array.isArray(body.lines) ? body.lines as Array<Record<string, number | string>> : [];
   if (!lines.length) return { error: "O documento não tem linhas." };
   const nif = consumerNif(customer.nif, customer.name);
+  // Final consumer without NIF: above the legal limit (1.000 € with IVA) the customer must be identified. No vehicle is needed.
+  if (kind !== "orcamento" && nif === "999999990" && Number(body.total ?? 0) >= 1000) {
+    const real = String(customer.name ?? "").trim() && !/consumidor final/i.test(String(customer.name ?? ""));
+    if (!(real && String(customer.address ?? "").trim() && String(customer.city ?? "").trim() && String(customer.postalCode ?? "").trim())) {
+      return { error: "Acima de 1.000 € a fatura tem de ter o cliente identificado (NIF). Nada foi emitido." };
+    }
+  }
   // All checks first: nothing is created in the invoicing program until every prerequisite is valid.
   const map = (row.payment_map ?? {}) as Record<string, string>;
   const chosenMethod = kind !== "orcamento" ? (map[String(body.payment_method ?? "")] || "") : "";

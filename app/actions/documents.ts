@@ -407,3 +407,10 @@ export async function markOrderPaid(orderId: string): Promise<Result> {
   refresh();
   return { ok: true };
 }
+
+export async function restoreAfterFailedInvoice(orderId: string, previous: { status: string; dateOut: string | null }): Promise<void> {
+  await prisma.order.updateMany({
+    where: { id: orderId, invoiceNumber: null, NOT: { status: "faturada" } },
+    data: { status: previous.status, dateOut: previous.dateOut ? new Date(previous.dateOut) : null },
+  });
+}

@@ -55,6 +55,7 @@ import { saveClient, saveVehicle } from "./shims/records";
 import { clearWorkshopCache } from "@/lib/browser-cache";
 import { readSnapshot, resetDemo, subscribeSnapshot, type Order, type Snapshot } from "./store";
 import { AppUpdates } from "./updates";
+import { startPointerGuard } from "@/lib/pointer-guard";
 import "./styles.css";
 
 function newestFirst(dateA: string, dateB: string, numberA: string, numberB: string) {
@@ -1219,6 +1220,8 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, "");
 function Root() {
   const configured = cloudConfigured();
   const [ready, setReady] = useState(!configured);
+  // Gives the mouse back if a dialog disappears while it was blocking the page (clicks did nothing).
+  useEffect(() => startPointerGuard(), []);
   useEffect(() => {
     if (!configured) return;
     void bootCloud().finally(() => setReady(true));
