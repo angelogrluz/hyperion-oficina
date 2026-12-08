@@ -987,72 +987,7 @@ export function FolhaView({
           {billingNote ? <span data-testid="estado-faturacao" className="ml-auto truncate text-[var(--steel)]">{billingNote}</span> : null}
         </div>
       </div>
-      <aside className="sticky top-2 flex max-h-[calc(100dvh-12rem)] flex-col gap-2 pb-1">
-        <div className="shrink-0 rounded border border-[var(--glow)] bg-white p-2 text-[16px] text-[var(--charcoal)]">
-          <label className="grid gap-1">
-            Técnico
-            <select data-testid="tecnico-obra" value={technicianOf(documentId || "")} disabled={locked || !documentId} onChange={(event) => { if (documentId) assignTechnician(documentId, event.target.value); }} className="h-10 rounded border border-[var(--line)] bg-white px-2">
-              <option value="">Sem técnico</option>
-              {technicians.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
-            </select>
-          </label>
-          <p data-testid="tempo-trabalhado" className="mt-2 text-[22px] font-semibold">Tempo trabalhado: {formatClock(workedMs(documentId || "", clockNow))}</p>
-        </div>
-        <div className="min-h-[7rem] flex-1 overflow-y-auto rounded border border-[#eaeaf2] bg-white p-2 text-[16px] text-[var(--charcoal)]">
-        <label className="block text-center">
-          <span className="text-[14px] tracking-wide text-[var(--steel)] uppercase">Matrícula</span>
-          <input
-            aria-label="Matrícula"
-            value={plate}
-            disabled={locked}
-            placeholder="AA-00-AA"
-            onChange={(event) => onPlate(event.target.value.toUpperCase())}
-            className="mt-0.5 h-10 w-full border-0 border-b-2 border-[var(--glow)] bg-transparent text-center font-mono text-[26px] font-bold tracking-wide uppercase outline-none"
-          />
-        </label>
-        <div className="mt-1 flex gap-1">
-          <button type="button" className="h-8 flex-1 text-[16px] text-[var(--glow)]" disabled={locked} onClick={onLookup}>Procurar</button>
-          {onClearVehicle && !locked && (plate || brand || model || vin) ? (
-            <button type="button" data-testid="limpar-viatura" title="Limpar viatura" aria-label="Limpar viatura" className="inline-flex h-8 items-center gap-1 rounded px-2 text-[15px] text-[var(--steel)] hover:bg-[var(--mist)]" onClick={onClearVehicle}>
-              <X className="size-3.5" />
-              Limpar
-            </button>
-          ) : null}
-        </div>
-        {clientVehicles && clientVehicles.length && onPickVehicle && !locked && !clientVehicles.some((item) => item.plate === plate) ? (
-          <div data-testid="viaturas-cliente" className="mt-1 grid gap-1">
-            <p className="text-[13px] text-[var(--steel)]">Viaturas deste cliente</p>
-            <div className="flex flex-wrap gap-1">
-              {clientVehicles.slice(0, 6).map((item) => (
-                <button key={item.id} type="button" title={item.label} onClick={() => onPickVehicle(item.id)} className="rounded border border-[var(--glow)] bg-white px-2 py-0.5 font-mono text-[14px] text-[var(--glow)] hover:bg-[var(--mist)]">
-                  {item.plate}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        <CarSide color={carColor(plate || "x")} className="mx-auto h-12 w-36" />
-        <p className="mb-1 text-center text-[16px] text-[var(--steel)]">{brand} {model}</p>
-        <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-          <Spec label="N.º chassi" value={vin} onChange={onVin} disabled={locked} wide />
-          <Spec label="Cilindrada" value={version} onChange={onVersion} disabled={locked} />
-          <Spec label="Potência" value={engine} onChange={onEngine} disabled={locked} />
-          <Spec label="Combustível" value={fuel} onChange={onFuel} disabled={locked} />
-          <Spec label="Código Motor" value={engineCode} onChange={onEngineCode} disabled={locked} />
-          <Spec label="Óleo do motor" value={oil} onChange={onOil} disabled={locked} />
-          <Spec label="Ano" value={year} onChange={onYear} disabled={locked} />
-          <Spec label="Marca" value={brand} onChange={onBrand} disabled={locked} />
-          <Spec label="Modelo" value={model} onChange={onModel} disabled={locked} />
-          <Spec label="Kms entrada" value={km} onChange={onKm} disabled={locked} />
-          <Spec label="Kms saída" value={kmOut} onChange={onKmOut} disabled={locked} />
-          <Spec label="Próxima IPO" value={nextInspection} onChange={onNextInspection} disabled={locked} />
-          <Spec label="Próxima revisão" value={nextService} onChange={onNextService} disabled={locked} />
-        </div>
-        <div className="mt-2 rounded border border-[#eaeaf2] bg-[var(--paper)] p-1.5">
-          <p className="text-[14px] font-semibold tracking-wide text-[var(--steel)] uppercase">Histórico</p>
-          <p className="mt-0.5">{dateIn || "—"} · {formatEUR(pvp)}</p>
-        </div>
-        </div>
+      <aside className="flex flex-col gap-2 pb-1 xl:sticky xl:top-[7rem] xl:max-h-[calc(100dvh-10.5rem)] xl:overflow-y-auto">
         <div data-testid="acoes-obra" className="no-print grid max-h-[60%] min-h-0 w-full shrink-0 gap-1.5 overflow-y-auto rounded border border-[#eaeaf2] bg-white p-2">
           {isNew ? (
             <>
@@ -1127,6 +1062,71 @@ export function FolhaView({
               ))}
             </div>
           ) : null}
+        </div>
+        <div className="shrink-0 rounded border border-[var(--glow)] bg-white p-2 text-[16px] text-[var(--charcoal)]">
+          <label className="grid gap-1">
+            Técnico
+            <select data-testid="tecnico-obra" value={technicianOf(documentId || "")} disabled={locked || !documentId} onChange={(event) => { if (documentId) assignTechnician(documentId, event.target.value); }} className="h-10 rounded border border-[var(--line)] bg-white px-2">
+              <option value="">Sem técnico</option>
+              {technicians.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+            </select>
+          </label>
+          <p data-testid="tempo-trabalhado" className="mt-2 text-[22px] font-semibold">Tempo trabalhado: {formatClock(workedMs(documentId || "", clockNow))}</p>
+        </div>
+        <div className="shrink-0 rounded border border-[#eaeaf2] bg-white p-2 text-[16px] text-[var(--charcoal)]">
+        <label className="block text-center">
+          <span className="text-[14px] tracking-wide text-[var(--steel)] uppercase">Matrícula</span>
+          <input
+            aria-label="Matrícula"
+            value={plate}
+            disabled={locked}
+            placeholder="AA-00-AA"
+            onChange={(event) => onPlate(event.target.value.toUpperCase())}
+            className="mt-0.5 h-10 w-full border-0 border-b-2 border-[var(--glow)] bg-transparent text-center font-mono text-[26px] font-bold tracking-wide uppercase outline-none"
+          />
+        </label>
+        <div className="mt-1 flex gap-1">
+          <button type="button" className="h-8 flex-1 text-[16px] text-[var(--glow)]" disabled={locked} onClick={onLookup}>Procurar</button>
+          {onClearVehicle && !locked && (plate || brand || model || vin) ? (
+            <button type="button" data-testid="limpar-viatura" title="Limpar viatura" aria-label="Limpar viatura" className="inline-flex h-8 items-center gap-1 rounded px-2 text-[15px] text-[var(--steel)] hover:bg-[var(--mist)]" onClick={onClearVehicle}>
+              <X className="size-3.5" />
+              Limpar
+            </button>
+          ) : null}
+        </div>
+        {clientVehicles && clientVehicles.length && onPickVehicle && !locked && !clientVehicles.some((item) => item.plate === plate) ? (
+          <div data-testid="viaturas-cliente" className="mt-1 grid gap-1">
+            <p className="text-[13px] text-[var(--steel)]">Viaturas deste cliente</p>
+            <div className="flex flex-wrap gap-1">
+              {clientVehicles.slice(0, 6).map((item) => (
+                <button key={item.id} type="button" title={item.label} onClick={() => onPickVehicle(item.id)} className="rounded border border-[var(--glow)] bg-white px-2 py-0.5 font-mono text-[14px] text-[var(--glow)] hover:bg-[var(--mist)]">
+                  {item.plate}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <CarSide color={carColor(plate || "x")} className="mx-auto h-12 w-36" />
+        <p className="mb-1 text-center text-[16px] text-[var(--steel)]">{brand} {model}</p>
+        <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+          <Spec label="N.º chassi" value={vin} onChange={onVin} disabled={locked} wide />
+          <Spec label="Cilindrada" value={version} onChange={onVersion} disabled={locked} />
+          <Spec label="Potência" value={engine} onChange={onEngine} disabled={locked} />
+          <Spec label="Combustível" value={fuel} onChange={onFuel} disabled={locked} />
+          <Spec label="Código Motor" value={engineCode} onChange={onEngineCode} disabled={locked} />
+          <Spec label="Óleo do motor" value={oil} onChange={onOil} disabled={locked} />
+          <Spec label="Ano" value={year} onChange={onYear} disabled={locked} />
+          <Spec label="Marca" value={brand} onChange={onBrand} disabled={locked} />
+          <Spec label="Modelo" value={model} onChange={onModel} disabled={locked} />
+          <Spec label="Kms entrada" value={km} onChange={onKm} disabled={locked} />
+          <Spec label="Kms saída" value={kmOut} onChange={onKmOut} disabled={locked} />
+          <Spec label="Próxima IPO" value={nextInspection} onChange={onNextInspection} disabled={locked} />
+          <Spec label="Próxima revisão" value={nextService} onChange={onNextService} disabled={locked} />
+        </div>
+        <div className="mt-2 rounded border border-[#eaeaf2] bg-[var(--paper)] p-1.5">
+          <p className="text-[14px] font-semibold tracking-wide text-[var(--steel)] uppercase">Histórico</p>
+          <p className="mt-0.5">{dateIn || "—"} · {formatEUR(pvp)}</p>
+        </div>
         </div>
       </aside>
       {clientOpen && client ? (

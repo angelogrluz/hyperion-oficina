@@ -78,6 +78,16 @@ export function scoreDocumentNumber(number: string, query: string): number {
   const n = compact(number).replace(/^teste/, "");
   if (!n) return 0;
   if (n === q) return 100;
+  // «NCM2026/25» is not «FT2026/25»: two different labels are two different documents. A number without any label
+  // (an obra «2026/25») can still match, but never ranks as an exact hit.
+  const qLabel = q.match(/^[a-z]+/)?.[0] ?? "";
+  const nLabel = n.match(/^[a-z]+/)?.[0] ?? "";
+  if (qLabel && nLabel && qLabel !== nLabel) return 0;
+  const cap = qLabel && !nLabel ? 80 : 100;
+  return Math.min(cap, scoreByKeys(number, n, q, query));
+}
+
+function scoreByKeys(number: string, n: string, q: string, query: string): number {
   const nKeys = documentKeys(number);
   const qKeys = documentKeys(query);
   if (nKeys.some((key) => key === q)) return 95;
@@ -210,7 +220,10 @@ export function searchWorkshop(catalog: SearchCatalog, query: string, limitPerGr
     viaturas: limitHits(viaturas, limitPerGroup),
   };
 
-  return GROUP_ORDER.flatMap((group) => groups[group]);
+  const ordered = GROUP_ORDER.flatMap((group) => groups[group]);
+  // With an exact document number among the hits, the look-alikes (same digits, other label) are noise.
+  const exact = ordered.some((hit) => hit.group !== "clientes" && hit.group !== "viaturas" && hit.score >= 95);
+  return exact ? ordered.filter((hit) => hit.group === "clientes" || hit.group === "viaturas" || hit.score >= 85) : ordered;
 }
 
 export function groupSearchHits(hits: SearchHit[]): Array<{ group: SearchGroup; label: string; hits: SearchHit[] }> {

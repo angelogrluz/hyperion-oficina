@@ -30,7 +30,7 @@ function MenuLink({ href, label, active, onNavigate, nested = false }: { href: s
       href={href}
       onClick={onNavigate}
       className={cn(
-        "block rounded-lg py-2.5 text-[16px] hover:bg-white/10",
+        "block rounded-lg py-2.5 text-[16px] hover:bg-white/10 [@media(max-height:820px)]:py-1.5",
         nested ? "px-3 pl-8" : "px-3",
         active && "bg-white/15 font-semibold text-white",
       )}
@@ -55,16 +55,16 @@ function AppMenu({ pathname, totals, extra, onNavigate }: { pathname: string; to
 
   return (
     <div className="flex h-full flex-col bg-[var(--charcoal)] text-white">
-      <Link href="/" className="block border-b border-white/10 px-4 py-4" aria-label="Ir para o painel" data-testid="logo-inicio">
+      <Link href="/" className="block border-b border-white/10 px-4 py-4 [@media(max-height:820px)]:py-2" aria-label="Ir para o painel" data-testid="logo-inicio">
         {logo ? <img src={logo} alt={name} className="mx-auto max-h-14 w-full object-contain" /> : <p className="text-[18px] font-semibold leading-tight">{name}</p>}
       </Link>
-      <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label="Menu da gestão">
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3 [@media(max-height:820px)]:py-1.5" aria-label="Menu da gestão">
         <MenuLink href="/" label="Painel" active={pathname === "/"} onNavigate={onNavigate} />
         {showBilling ? (
           <div>
             <button
               type="button"
-              className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-[16px] font-semibold hover:bg-white/10"
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-[16px] font-semibold hover:bg-white/10 [@media(max-height:820px)]:py-1.5"
               aria-expanded={billingOpen}
               onClick={() => setBillingOpen((value) => !value)}
             >
@@ -93,18 +93,18 @@ function AppMenu({ pathname, totals, extra, onNavigate }: { pathname: string; to
         {cloudUser?.platformAdmin ? <MenuLink href="/admin" label="Administração" active={false} onNavigate={onNavigate} /> : null}
         {extra ? <div className="mt-4 border-t border-white/10 px-2 pt-3 text-[15px]">{extra}</div> : null}
       </nav>
-      <div className="border-t border-white/10 text-[15px]">
-        <div className="px-3 py-2">
-          <p className="text-[13px] uppercase text-white/60">Por aprovar</p>
+      <div className="border-t border-white/10 text-[15px] [@media(max-height:820px)]:grid [@media(max-height:820px)]:grid-cols-3 [@media(max-height:820px)]:text-[14px]">
+        <div className="px-3 py-2 [@media(max-height:820px)]:px-2 [@media(max-height:820px)]:py-1">
+          <p className="text-[13px] uppercase text-white/60 [@media(max-height:820px)]:text-[11px]">Por aprovar</p>
           <p className="font-semibold tabular-nums">{formatEUR(totals.porAprovar)}</p>
         </div>
-        <div className="grid grid-cols-2">
-          <div className="bg-[var(--glow)] px-3 py-2">
-            <p className="text-[13px]">Aprovado</p>
+        <div className="grid grid-cols-2 [@media(max-height:820px)]:contents">
+          <div className="bg-[var(--glow)] px-3 py-2 [@media(max-height:820px)]:px-2 [@media(max-height:820px)]:py-1">
+            <p className="text-[13px] [@media(max-height:820px)]:text-[11px]">Aprovado</p>
             <p className="font-semibold tabular-nums">{formatEUR(totals.aprovado)}</p>
           </div>
-          <div className="bg-[var(--glow-deep)] px-3 py-2">
-            <p className="text-[13px]">Para hoje</p>
+          <div className="bg-[var(--glow-deep)] px-3 py-2 [@media(max-height:820px)]:px-2 [@media(max-height:820px)]:py-1">
+            <p className="text-[13px] [@media(max-height:820px)]:text-[11px]">Para hoje</p>
             <p className="font-semibold tabular-nums">{formatEUR(totals.paraHoje)}</p>
           </div>
         </div>

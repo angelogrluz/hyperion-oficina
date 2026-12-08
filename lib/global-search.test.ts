@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupSearchHits, scoreDocumentNumber, searchWorkshop } from "@/lib/global-search";
+import { groupSearchHits, scoreDocumentNumber, searchWorkshop, type SearchCatalog } from "@/lib/global-search";
 
 const catalog = {
   clients: [
@@ -60,4 +60,19 @@ test("empty search returns nothing, and any text is not only clients", () => {
   const hits = searchWorkshop(catalog, "FT2026/12");
   assert.ok(hits.some((hit) => hit.group === "faturas"));
   assert.ok(!hits.every((hit) => hit.group === "clientes"));
+});
+
+test("an exact credit-note number is not drowned by look-alikes with the same digits", () => {
+  const catalog: SearchCatalog = {
+    clients: [],
+    vehicles: [],
+    orders: [
+      { id: "o25", number: "2026/25", invoiceNumber: "FT2026/25", clientId: null, vehicleId: null },
+      { id: "o358", number: "2026/358", invoiceNumber: "FT2026/4", clientId: null, vehicleId: null },
+    ],
+    creditNotes: [{ id: "n1", orderId: "o358", number: "Teste NCM2026/25", invoiceNumber: "FT2026/4" }],
+  };
+  const hits = searchWorkshop(catalog, "NCM2026/25");
+  assert.deepEqual(hits.map((hit) => hit.title), ["Teste NCM2026/25"]);
+  assert.deepEqual(searchWorkshop(catalog, "2026/25").map((hit) => hit.group).sort(), ["faturas", "faturas", "obras"].sort());
 });

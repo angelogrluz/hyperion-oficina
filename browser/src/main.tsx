@@ -56,7 +56,6 @@ import { clearWorkshopCache } from "@/lib/browser-cache";
 import { readSnapshot, resetDemo, subscribeSnapshot, type Order, type Snapshot } from "./store";
 import { AppUpdates } from "./updates";
 import { startPointerGuard } from "@/lib/pointer-guard";
-import { startClickRescue } from "@/lib/click-rescue";
 import "./styles.css";
 
 function newestFirst(dateA: string, dateB: string, numberA: string, numberB: string) {
@@ -811,7 +810,7 @@ function OfficialDocumentView({ kind, creditNote = false }: { kind: "fatura" | "
         />
       ) : (
         <div className="grid flex-1 place-items-center p-6 text-center">
-          <button type="button" className="h-11 rounded-lg bg-[var(--glow)] px-4 font-semibold text-white" onClick={() => openDocumentUrl(official.url)}>Abrir a fatura oficial</button>
+          <button type="button" className="h-11 rounded-lg bg-[var(--glow)] px-4 font-semibold text-white" onClick={() => openDocumentUrl(official.url)}>{creditNote ? "Abrir a nota de crédito oficial" : kind === "recibo" ? "Abrir o recibo oficial" : "Abrir a fatura oficial"}</button>
         </div>
       )}
     </main>
@@ -1089,7 +1088,6 @@ function OficinaScreen() {
   const cloudUser = useSyncExternalStore(subscribeCloud, readCloudUser, () => null);
   const snap = useSnap();
   const held = holdFor(cloudUser);
-  const derived = useMemo(() => (snap ? frameDerived(snap) : null), [snap]);
   if (held) return <AccountHold status={held} platformAdmin={Boolean(cloudUser?.platformAdmin)} />;
   if (cloudConfigured() && !cloudUser) return <Navigate to={getActiveSlug() ? `/${getActiveSlug()}` : "/entrar"} replace />;
   if (!snap) return null;
@@ -1110,7 +1108,6 @@ function TecnicosScreen() {
 function Gate({ children }: { children: ReactNode }) {
   const cloudUser = useSyncExternalStore(subscribeCloud, readCloudUser, () => null);
   const held = holdFor(cloudUser);
-  const derived = useMemo(() => (snap ? frameDerived(snap) : null), [snap]);
   if (held) return <AccountHold status={held} platformAdmin={Boolean(cloudUser?.platformAdmin)} />;
   return children;
 }
@@ -1248,7 +1245,6 @@ function Root() {
   const [ready, setReady] = useState(!configured);
   // Gives the mouse back if a dialog disappears while it was blocking the page (clicks did nothing).
   useEffect(() => startPointerGuard(), []);
-  useEffect(() => startClickRescue(), []);
   useEffect(() => {
     if (!configured) return;
     void bootCloud().finally(() => setReady(true));
