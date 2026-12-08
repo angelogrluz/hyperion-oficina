@@ -8,6 +8,7 @@ import { OpeningHoursFields } from "@/components/opening-hours";
 import { AnnualTargets } from "@/components/annual-targets";
 import { DataMigration } from "@/components/data-migration";
 import { IntegrationsPanel } from "@/components/integrations-panel";
+import { AjudaUsageCard } from "@/components/ajuda-chat";
 import { cloudBlankMode } from "@/lib/cloud-session";
 import { getActiveSlug } from "@/lib/workshop-slug";
 import {
@@ -104,7 +105,7 @@ export function WorkshopSettings() {
         {section === "stock" ? <StockFields /> : null}
         {section === "utilizadores" ? <UserFields users={users} matrix={matrix} /> : null}
         {section === "servicos" ? <ServiceFields services={services} /> : null}
-        {section === "integracoes" ? <IntegrationsPanel /> : null}
+        {section === "integracoes" ? <><AjudaUsageCard /><IntegrationsPanel /></> : null}
         {section === "faturacao" ? <BillingFields /> : null}
         {section === "matricula" ? <PlateFields /> : null}
         {section === "marcacoes" ? <BookingFields types={serviceTypes} /> : null}

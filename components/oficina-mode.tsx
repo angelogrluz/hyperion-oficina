@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { AjudaChat, CaseForm } from "@/components/ajuda-chat";
 import { ProductBackButton } from "@/components/product-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { readTheme, subscribeTheme } from "@/lib/theme";
@@ -45,8 +46,8 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   const [pinFor, setPinFor] = useState("");
   const [reorder, setReorder] = useState(false);
   const [chat, setChat] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [messages, setMessages] = useState<{ from: "tecnico" | "ajuda"; text: string }[]>([]);
+  // Obra whose «Avaria / Solução» the technician is asked for, right after «Terminar».
+  const [caseFor, setCaseFor] = useState("");
   const [touched, setTouched] = useState(Date.now());
   const [now, setNow] = useState(Date.now());
   const [ponto, setPonto] = useState("");
@@ -60,18 +61,19 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   }, []);
 
   useEffect(() => {
-    if (admin || chat || (!techId && !serviceId)) return;
+    if (admin || chat || caseFor || (!techId && !serviceId)) return;
     const timer = window.setInterval(() => {
       if (Date.now() - touched > 15000) {
         setTechId("");
         setOrderId("");
         setChat(false);
+        setCaseFor("");
         setServiceId("");
         setReorder(false);
       }
     }, 400);
     return () => window.clearInterval(timer);
-  }, [admin, chat, techId, serviceId, touched]);
+  }, [admin, chat, caseFor, techId, serviceId, touched]);
 
   const tech = users.find((user) => user.id === techId);
   const queue = readAssignments().filter((item) => item.userId === techId).sort((a, b) => a.position - b.position);
@@ -118,10 +120,10 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
         </div>
       )}
       <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="w-52">{admin ? <h1 className="text-[28px] font-semibold">Técnicos</h1> : <ProductBackButton onBeforeBack={() => { if (orderId) { setOrderId(""); setChat(false); return true; } if (techId) { setTechId(""); setChat(false); return true; } return Boolean(readSession()?.role === "mecanico"); }} />}</div>
+        <div className="w-52">{admin ? <h1 className="text-[28px] font-semibold">Técnicos</h1> : <ProductBackButton onBeforeBack={() => { if (orderId) { setOrderId(""); setChat(false); setCaseFor(""); return true; } if (techId) { setTechId(""); setChat(false); setCaseFor(""); return true; } return Boolean(readSession()?.role === "mecanico"); }} />}</div>
         <div className="flex items-center gap-2">
           {admin ? null : <ThemeToggle />}
-          {tech ? <button type="button" data-testid="tecnico-atual" className="h-12 rounded-xl border border-[var(--line)] bg-[var(--mist)] px-4 text-[18px] font-semibold text-[var(--text)]" onClick={() => { setTechId(""); setOrderId(""); setChat(false); }}>{tech.name}</button> : <h1 className="text-[28px] font-semibold">{admin ? "" : "Modo oficina"}</h1>}
+          {tech ? <button type="button" data-testid="tecnico-atual" className="h-12 rounded-xl border border-[var(--line)] bg-[var(--mist)] px-4 text-[18px] font-semibold text-[var(--text)]" onClick={() => { setTechId(""); setOrderId(""); setChat(false); setCaseFor(""); }}>{tech.name}</button> : <h1 className="text-[28px] font-semibold">{admin ? "" : "Modo oficina"}</h1>}
         </div>
       </div>
       {!tech ? (
@@ -151,7 +153,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
         </div>
       ) : order ? (
         <div className="grid gap-3">
-          <button type="button" className="h-12 w-fit rounded-xl border px-4 text-[18px]" onClick={() => { setOrderId(""); setChat(false); }}>Voltar às obras</button>
+          <button type="button" className="h-12 w-fit rounded-xl border px-4 text-[18px]" onClick={() => { setOrderId(""); setChat(false); setCaseFor(""); }}>Voltar às obras</button>
           <h2 className="text-[26px] font-semibold">{order.number} · {order.plate}</h2>
           <p className="text-[18px] text-[var(--muted-text)]">{order.vehicle}</p>
           <ul className="grid gap-2">
@@ -159,20 +161,20 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
           </ul>
           <p data-testid="relogio-tecnico" className="text-[42px] font-semibold tabular-nums text-[var(--glow)]">{formatClock(personMs(tech.id, "obra", order.id, now))}</p>
           <p className="text-[15px] text-[var(--muted-text)]">Tempo acumulado. Se retomares a tarefa, continua daqui.</p>
-          <TimerButtons userId={tech.id} kind="obra" targetId={order.id} running={running?.kind === "obra" && running.targetId === order.id} />
-          <button type="button" data-testid="ajuda-tecnica" className="h-14 rounded-2xl border-2 border-[var(--glow)] text-[20px] font-semibold text-[var(--glow)]" onClick={() => { setChat(true); setMessages([{ from: "ajuda", text: `Viatura ${order.vehicle}, matrícula ${order.plate}. Tarefas: ${order.tasks.join("; ") || "nenhuma"}. O assistente fica disponível na fase cloud.` }]); }}>Ajuda técnica</button>
-          {chat ? (
-            <div data-testid="ajuda-chat" className="rounded-2xl border border-[var(--line)] p-3">
-              <div className="mb-2 flex justify-between"><p className="text-[18px] font-semibold">Ajuda técnica</p><button type="button" onClick={() => setChat(false)}>Fechar</button></div>
-              <ul className="grid max-h-64 gap-2 overflow-auto">
-                {messages.map((message, index) => <li key={index} className={`rounded-xl px-3 py-2 text-[16px] ${message.from === "ajuda" ? "bg-[var(--mist)]" : "bg-[#f4f6f8]"}`}>{message.text}</li>)}
-              </ul>
-              <form className="mt-2 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (!draft.trim()) return; setMessages((current) => [...current, { from: "tecnico", text: draft.trim() }, { from: "ajuda", text: "Resposta automática ainda não está ligada. Fica para a fase cloud." }]); setDraft(""); }}>
-                <input value={draft} onChange={(event) => setDraft(event.target.value)} className="h-12 flex-1 rounded-xl border px-3 text-[18px]" placeholder="Escreva a dúvida" />
-                <button className="h-12 rounded-xl bg-[var(--glow)] px-4 font-semibold text-white">Enviar</button>
-              </form>
+          <TimerButtons userId={tech.id} kind="obra" targetId={order.id} running={running?.kind === "obra" && running.targetId === order.id} onFinished={() => setCaseFor(order.id)} />
+          {caseFor === order.id ? (
+            <div data-testid="pedido-avaria" className="grid gap-2 rounded-2xl border-2 border-[var(--glow)] p-3">
+              <p className="text-[22px] font-semibold">Obra terminada. Queres registar a avaria e a solução?</p>
+              <p className="text-[17px] text-[var(--muted-text)]">É opcional e curto. Ajuda os colegas em casos parecidos.</p>
+              <CaseForm orderId={order.id} technician={tech.name} large onActivity={touch} onDone={() => window.setTimeout(() => setCaseFor(""), 1500)} />
+              <button type="button" className="h-12 w-fit rounded-xl border px-4 text-[18px]" onClick={() => setCaseFor("")}>Agora não</button>
             </div>
           ) : null}
+          {chat ? (
+            <AjudaChat orderId={order.id} orderLabel={`${order.number}${order.plate ? ` · ${order.plate}` : ""}`} technician={tech.name} onActivity={touch} onClose={() => setChat(false)} />
+          ) : (
+            <button type="button" data-testid="ajuda-tecnica" className="h-14 rounded-2xl border-2 border-[var(--glow)] text-[20px] font-semibold text-[var(--glow)]" onClick={() => setChat(true)}>Ajuda técnica</button>
+          )}
         </div>
       ) : (
         <div className="grid gap-4">
@@ -301,9 +303,9 @@ function TechnicianTable({ users, orders, services, now }: { users: Array<{ id: 
   );
 }
 
-function TimerButtons({ userId, kind, targetId, running }: { userId: string; kind: "obra" | "interno"; targetId: string; running: boolean }) {
+function TimerButtons({ userId, kind, targetId, running, onFinished }: { userId: string; kind: "obra" | "interno"; targetId: string; running: boolean; onFinished?: () => void }) {
   return running ? (
-    <button type="button" data-testid="terminar" className="h-14 rounded-xl bg-[#d64545] px-4 text-[18px] font-semibold text-white" onClick={() => finishWork(userId)}>Terminar</button>
+    <button type="button" data-testid="terminar" className="h-14 rounded-xl bg-[#d64545] px-4 text-[18px] font-semibold text-white" onClick={() => { finishWork(userId); onFinished?.(); }}>Terminar</button>
   ) : (
     <button type="button" data-testid="comecar" className="h-14 rounded-xl bg-[#1f9d55] px-4 text-[18px] font-semibold text-white" onClick={() => startWork(userId, kind, targetId)}>Começar</button>
   );

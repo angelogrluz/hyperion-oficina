@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { can, readCurrentUserId, readUsers, subscribeAccess } from "@/lib/user-settings";
+import { AjudaObraPanel } from "@/components/ajuda-chat";
+import { cloudActive } from "@/browser/src/cloud";
 import { assignTechnician, formatClock, readAssignments, readLogs, setWaiting, subscribeOps, technicianOf, waitingOf, WAITING_LABEL, workedMs, type Waiting } from "@/lib/workshop-ops";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -1080,6 +1082,7 @@ export function FolhaView({
           </label>
           <p data-testid="tempo-trabalhado" className="mt-2 text-[22px] font-semibold">Tempo trabalhado: {formatClock(workedMs(documentId || "", clockNow))}</p>
         </div>
+        {documentId && cloudActive() ? <div className="shrink-0"><AjudaObraPanel orderId={documentId} /></div> : null}
         <div className="shrink-0 rounded border border-[#eaeaf2] bg-white p-2 text-[16px] text-[var(--charcoal)]">
         <label className="block text-center">
           <span className="text-[14px] tracking-wide text-[var(--steel)] uppercase">Matrícula</span>
