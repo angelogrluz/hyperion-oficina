@@ -1,5 +1,5 @@
 import { toLineKind } from "@/lib/line-kinds";
-import { StrictMode, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, StrictMode, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams, type Location } from "react-router-dom";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -56,6 +56,7 @@ import { clearWorkshopCache } from "@/lib/browser-cache";
 import { readSnapshot, resetDemo, subscribeSnapshot, type Order, type Snapshot } from "./store";
 import { AppUpdates } from "./updates";
 import { startPointerGuard } from "@/lib/pointer-guard";
+import { startClickRescue } from "@/lib/click-rescue";
 import "./styles.css";
 
 function newestFirst(dateA: string, dateB: string, numberA: string, numberB: string) {
@@ -104,16 +105,7 @@ function holdFor(user: ReturnType<typeof readCloudUser>) {
   return user.companyStatus === "suspended" ? "suspended" : "pending";
 }
 
-function Frame({ children }: { children: ReactNode }) {
-  const session = readSession();
-  const cloudUser = useSyncExternalStore(subscribeCloud, readCloudUser, () => null);
-  const snap = useSnap();
-  const pathname = usePathname();
-  const onSheet = /^\/ordens\/.+/.test(pathname);
-  const held = holdFor(cloudUser);
-  if (held) return <AccountHold status={held} platformAdmin={Boolean(cloudUser?.platformAdmin)} />;
-  if (!session) return <Navigate to={getActiveSlug() ? `/${getActiveSlug()}` : "/entrar"} replace />;
-  if (!snap) return <p className="p-8 text-sm text-[var(--muted-text)]">A carregar a oficina…</p>;
+function frameDerived(snap: Snapshot) {
   const totals = shellTotals(snap.orders.map((order) => ({
     status: order.status,
     dateIn: new Date(order.dateIn),
@@ -129,6 +121,21 @@ function Frame({ children }: { children: ReactNode }) {
     quotes: snap.quotes.map((quote) => ({ id: quote.id, number: quote.number, problem: quote.problem, clientId: quote.clientId, vehicleId: quote.vehicleId })),
     creditNotes: creditNotesFromLogs(snap.invoiceLogs).map((note) => ({ id: note.id, orderId: note.orderId, number: note.number, invoiceNumber: note.invoiceNumber, total: note.total })),
   };
+  return { totals, catalog };
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  const session = readSession();
+  const cloudUser = useSyncExternalStore(subscribeCloud, readCloudUser, () => null);
+  const snap = useSnap();
+  const pathname = usePathname();
+  const onSheet = /^\/ordens\/.+/.test(pathname);
+  const held = holdFor(cloudUser);
+  const derived = useMemo(() => (snap ? frameDerived(snap) : null), [snap]);
+  if (held) return <AccountHold status={held} platformAdmin={Boolean(cloudUser?.platformAdmin)} />;
+  if (!session) return <Navigate to={getActiveSlug() ? `/${getActiveSlug()}` : "/entrar"} replace />;
+  if (!snap) return <p className="p-8 text-sm text-[var(--muted-text)]">A carregar a oficina…</p>;
+  const { totals, catalog } = derived!;
   return (
     <GlobalSearchProvider catalog={catalog}>
     <Shell user={{ name: session.name, email: session.email ?? "" }} totals={totals} footerExtra={cloudConfigured() ? null : <ResetButton />}>
@@ -1082,6 +1089,7 @@ function OficinaScreen() {
   const cloudUser = useSyncExternalStore(subscribeCloud, readCloudUser, () => null);
   const snap = useSnap();
   const held = holdFor(cloudUser);
+  const derived = useMemo(() => (snap ? frameDerived(snap) : null), [snap]);
   if (held) return <AccountHold status={held} platformAdmin={Boolean(cloudUser?.platformAdmin)} />;
   if (cloudConfigured() && !cloudUser) return <Navigate to={getActiveSlug() ? `/${getActiveSlug()}` : "/entrar"} replace />;
   if (!snap) return null;
@@ -1102,6 +1110,7 @@ function TecnicosScreen() {
 function Gate({ children }: { children: ReactNode }) {
   const cloudUser = useSyncExternalStore(subscribeCloud, readCloudUser, () => null);
   const held = holdFor(cloudUser);
+  const derived = useMemo(() => (snap ? frameDerived(snap) : null), [snap]);
   if (held) return <AccountHold status={held} platformAdmin={Boolean(cloudUser?.platformAdmin)} />;
   return children;
 }
@@ -1215,6 +1224,23 @@ function AppRoutes() {
   return <SlugApp slug={slug} />;
 }
 
+/** A screen that fails to draw must not leave a frozen page: say so and offer to start again. */
+class ScreenErrors extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error("Ecrã com erro", error, info.componentStack); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div role="alert" className="mx-auto mt-16 grid max-w-md gap-3 rounded-xl border border-[var(--line)] bg-white p-5 text-[17px]">
+        <p className="font-semibold text-[var(--ink)]">Este ecrã não conseguiu abrir.</p>
+        <p className="text-[var(--muted-text)]">O que estava guardado está seguro. Volta a abrir a página.</p>
+        <button type="button" className="h-11 rounded-lg bg-[var(--ink)] px-4 font-semibold text-white" onClick={() => window.location.reload()}>Recarregar</button>
+      </div>
+    );
+  }
+}
+
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 function Root() {
@@ -1222,6 +1248,7 @@ function Root() {
   const [ready, setReady] = useState(!configured);
   // Gives the mouse back if a dialog disappears while it was blocking the page (clicks did nothing).
   useEffect(() => startPointerGuard(), []);
+  useEffect(() => startClickRescue(), []);
   useEffect(() => {
     if (!configured) return;
     void bootCloud().finally(() => setReady(true));
@@ -1230,7 +1257,7 @@ function Root() {
   return (
     <BrowserRouter basename={basename}>
       <AppUpdates />
-      <AppRoutes />
+      <ScreenErrors><AppRoutes /></ScreenErrors>
       <Toaster position="top-right" />
     </BrowserRouter>
   );

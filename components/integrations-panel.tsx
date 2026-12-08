@@ -32,6 +32,8 @@ export function IntegrationsPanel() {
   const [seriesFatura, setSeriesFatura] = useState("");
   const [seriesFaturaRecibo, setSeriesFaturaRecibo] = useState("");
   const [seriesOrcamento, setSeriesOrcamento] = useState("");
+  const [seriesNotaCredito, setSeriesNotaCredito] = useState("");
+  const [creditAccepted, setCreditAccepted] = useState<string[]>([]);
   const [taxId, setTaxId] = useState("");
   const [issueAs, setIssueAs] = useState<"fatura" | "fatura_recibo">("fatura");
   const [testMode, setTestMode] = useState(true);
@@ -48,6 +50,8 @@ export function IntegrationsPanel() {
     if (next.seriesFatura) setSeriesFatura(next.seriesFatura);
     if (next.seriesFaturaRecibo) setSeriesFaturaRecibo(next.seriesFaturaRecibo);
     if (next.seriesOrcamento) setSeriesOrcamento(next.seriesOrcamento);
+    if (next.seriesNotaCredito !== undefined) setSeriesNotaCredito(next.seriesNotaCredito ?? "");
+    if (next.creditSeriesAccepted) setCreditAccepted(next.creditSeriesAccepted);
     if (next.taxId) setTaxId(next.taxId);
     if (next.issueAs) setIssueAs(next.issueAs);
     if (typeof next.testMode === "boolean") setTestMode(next.testMode);
@@ -139,6 +143,7 @@ export function IntegrationsPanel() {
               series_fatura: seriesFatura,
               series_fatura_recibo: seriesFaturaRecibo,
               series_orcamento: seriesOrcamento,
+              series_nota_credito: seriesNotaCredito,
               tax_id: taxId,
               payments,
               issue_as: issueAs,
@@ -169,6 +174,14 @@ export function IntegrationsPanel() {
             <Series label="Série de faturas" value={seriesFatura} options={series} onChange={setSeriesFatura} />
             <Series label="Série de faturas-recibo" value={seriesFaturaRecibo} options={series} onChange={setSeriesFaturaRecibo} />
             <Series label="Série de orçamentos" value={seriesOrcamento} options={series} onChange={setSeriesOrcamento} />
+            <Series
+              label="Série de notas de crédito"
+              value={seriesNotaCredito}
+              options={series.map((item) => (creditAccepted.includes(item.id) ? { ...item, name: `${item.name} (aceite para notas de crédito)` } : item))}
+              onChange={setSeriesNotaCredito}
+              empty="Automática (a série própria das notas de crédito)"
+              hint={creditAccepted.length ? "O programa já indicou quais as séries que aceita para notas de crédito: escolhe uma delas." : "A série das faturas não serve: as notas de crédito precisam da sua própria série."}
+            />
             <label className="grid gap-1 text-[15px] font-medium">IVA por defeito
               <select className="h-11 rounded-lg border border-[var(--line)] bg-white px-2" value={taxId} onChange={(event) => setTaxId(event.target.value)}>
                 <option value="">Escolher…</option>
@@ -244,13 +257,14 @@ export function IntegrationsPanel() {
   );
 }
 
-function Series({ label, value, options, onChange }: { label: string; value: string; options: Array<{ id: string; name: string }>; onChange: (value: string) => void }) {
+function Series({ label, value, options, onChange, empty = "Escolher…", hint }: { label: string; value: string; options: Array<{ id: string; name: string }>; onChange: (value: string) => void; empty?: string; hint?: string }) {
   return (
     <label className="grid gap-1 text-[15px] font-medium">{label}
       <select className="h-11 rounded-lg border border-[var(--line)] bg-white px-2" value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">Escolher…</option>
+        <option value="">{empty}</option>
         {options.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
+      {hint ? <span className="text-[13px] font-normal text-[var(--muted-text)]">{hint}</span> : null}
     </label>
   );
 }

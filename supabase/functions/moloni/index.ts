@@ -162,6 +162,21 @@ function publicStatus(admin: Admin, companyId: string) {
   return rowOf(admin, companyId).then((row) => statusFrom(row));
 }
 
+// The credit-note series and the series the program accepted for credit notes are kept inside payment_map under
+// reserved «__» keys (no schema change). Payment methods never start with «__».
+const NC_KEY = "__serie_nc";
+const NC_OK_KEY = "__series_nc_aceites";
+function cleanPayments(map: unknown) {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries((map && typeof map === "object" ? map : {}) as Record<string, unknown>)) {
+    if (!key.startsWith("__")) out[key] = String(value ?? "");
+  }
+  return out;
+}
+function reserved(map: unknown, key: string) {
+  return String(((map && typeof map === "object" ? map : {}) as Record<string, unknown>)[key] ?? "");
+}
+
 function statusFrom(row: Record<string, unknown> | null) {
   if (!row) return { connected: false, status: "desligado" as const, needsPassword: false };
   const connected = Boolean(row.access_token && row.refresh_token);
@@ -177,7 +192,9 @@ function statusFrom(row: Record<string, unknown> | null) {
     seriesFaturaRecibo: row.series_fatura_recibo,
     seriesOrcamento: row.series_orcamento,
     taxId: row.tax_id,
-    payments: row.payment_map ?? {},
+    payments: cleanPayments(row.payment_map),
+    seriesNotaCredito: reserved(row.payment_map, NC_KEY) || null,
+    creditSeriesAccepted: reserved(row.payment_map, NC_OK_KEY).split(",").filter(Boolean),
     issueAs: row.issue_as,
     testMode: row.test_mode !== false,
     hasSecret: Boolean(row.client_secret),
@@ -263,7 +280,13 @@ async function save(admin: Admin, companyId: string, body: Record<string, unknow
   const sameCompany = nextCompany === String(row.moloni_company_id ?? "");
   // Fields not sent keep their value while the company stays the same (series, IVA and payments belong to it).
   const keep = (key: string, column: string) => body[key] !== undefined ? String(body[key] ?? "") : sameCompany ? String(row[column] ?? "") : "";
-  const payments = body.payments && typeof body.payments === "object" ? body.payments : sameCompany ? (row.payment_map ?? {}) : {};
+  const payments: Record<string, string> = {
+    ...cleanPayments(body.payments && typeof body.payments === "object" ? body.payments : sameCompany ? row.payment_map : {}),
+  };
+  const creditSeries = body.series_nota_credito !== undefined ? String(body.series_nota_credito ?? "") : sameCompany ? reserved(row.payment_map, NC_KEY) : "";
+  if (creditSeries) payments[NC_KEY] = creditSeries;
+  const accepted = sameCompany ? reserved(row.payment_map, NC_OK_KEY) : "";
+  if (accepted) payments[NC_OK_KEY] = accepted;
   // Never blank the company name: it is what marks a demo/test company (its numbers get a «Teste» prefix).
   let companyName = String(body.moloni_company_name ?? "").trim() || (sameCompany ? String(row.moloni_company_name ?? "") : "");
   if (!companyName && nextCompany) {
@@ -314,7 +337,7 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
     }
   }
   // All checks first: nothing is created in the invoicing program until every prerequisite is valid.
-  const map = (row.payment_map ?? {}) as Record<string, string>;
+  const map = cleanPayments(row.payment_map);
   const chosenMethod = kind !== "orcamento" ? (map[String(body.payment_method ?? "")] || "") : "";
   if (kind !== "orcamento" && !chosenMethod) {
     const label = String(body.payment_method ?? "") || "este modo de pagamento";
@@ -502,6 +525,28 @@ async function invoiceProducts(token: string, companyKey: string, invoice: Recor
   return [...products].sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
 }
 
+// BEGIN credit-series (tested by lib/credit-series.test.ts)
+const CREDIT_SERIES_NAME = /^\s*(nc\b|nc\d|nota)|cr[eé]dito/i;
+
+// Series for credit notes. A credit note needs a series registered for that document type; the invoice's
+// series is not valid. Order: the workshop's setting, then what the program accepted before, then a series
+// whose name says it is for credit notes (only when there is exactly one, preferring the current year).
+function pickCreditSeries(sets: Array<Record<string, any>>, chosen: string, accepted: string[], year: string) {
+  const byId = (id: string) => sets.find((item) => String(item.document_set_id) === id);
+  if (chosen && byId(chosen)) return { id: chosen };
+  if (chosen) return { error: "A série das notas de crédito escolhida já não existe nesta empresa. Escolhe outra em Definições › Integrações. Nada foi emitido." };
+  let pool = accepted.map(byId).filter((item): item is Record<string, any> => Boolean(item));
+  if (!pool.length) pool = sets.filter((item) => CREDIT_SERIES_NAME.test(String(item.name ?? "")));
+  if (pool.length > 1) {
+    const current = pool.filter((item) => String(item.name ?? "").includes(year));
+    if (current.length === 1) pool = current;
+  }
+  if (pool.length === 1) return { id: String(pool[0].document_set_id) };
+  const names = (pool.length ? pool : []).map((item) => String(item.name ?? item.document_set_id)).join(", ");
+  return { error: `Escolhe a «Série de notas de crédito» em Definições › Integrações${names ? ` (séries possíveis: ${names})` : ""}. Nada foi emitido.` };
+}
+// END credit-series
+
 // Credit note (nota de crédito) for lines of an issued invoice. Created as a draft, its total checked
 // against the app, then closed. Never retried automatically; a leftover draft of ours is reused or removed.
 async function creditNote(admin: Admin, companyId: string, body: Record<string, unknown>) {
@@ -567,7 +612,12 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
   const params = new URLSearchParams();
   params.set("company_id", companyKey);
   params.set("date", today);
-  params.set("document_set_id", String(invoice.document_set_id ?? invoice?.document_set?.document_set_id ?? ""));
+  // The series comes from the setting, never from the invoice; document_set_wsat_id is not sent (the program derives it).
+  const allSets = await moloniList(ready.token, "documentSets/getAll", { company_id: companyKey });
+  const accepted = reserved(row.payment_map, NC_OK_KEY).split(",").filter(Boolean);
+  const series = pickCreditSeries(allSets, reserved(row.payment_map, NC_KEY), accepted, today.slice(0, 4));
+  if ("error" in series) return { error: series.error };
+  params.set("document_set_id", series.id);
   params.set("customer_id", String(invoice.customer_id ?? ""));
   params.set("our_reference", orderNumber || String(invoice.our_reference ?? ""));
   params.set("associated_documents[0][associated_id]", String(invoice.document_id));
@@ -599,7 +649,8 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
   const demoAccount = isDemoCompany(row);
   const summary = {
     company: String(row.moloni_company_name ?? ""),
-    invoice: { id: String(invoice.document_id), number: invoiceDisplay, status: Number(invoice.status ?? 0), set: String(params.get("document_set_id")) },
+    invoice: { id: String(invoice.document_id), number: invoiceDisplay, status: Number(invoice.status ?? 0) },
+    creditSeries: { id: series.id, name: String(allSets.find((item) => String(item.document_set_id) === series.id)?.name ?? "") },
     lines: planned.map((item) => ({ relatedId: String(item.product.document_product_id), reference: String(item.product.reference ?? ""), name: String(item.product.name ?? "").slice(0, 60), qty: item.qty, price: Number(item.product.price ?? 0), invoiced: Number(item.product.qty ?? 0), rate: item.rate })),
     expected,
   };
@@ -629,7 +680,22 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
   }
   if (dryRun) return { dryRun: true, ...summary, testMode, demoAccount };
   if (!documentId) {
-    const created = await moloniPost(ready.token, "creditNotes/insert", params);
+    let created: Record<string, any>;
+    try {
+      created = await moloniPost(ready.token, "creditNotes/insert", params);
+    } catch (error) {
+      // Nothing was created. Remember which series the program accepts, so the setting can offer them.
+      const text = error instanceof Error ? error.message : String(error);
+      const list = text.match(/document_set_id \[([\d,\s]+)\]/);
+      if (list) {
+        const ids = list[1].split(",").map((item) => item.trim()).filter(Boolean);
+        const stored = { ...cleanPayments(row.payment_map), ...(reserved(row.payment_map, NC_KEY) ? { [NC_KEY]: reserved(row.payment_map, NC_KEY) } : {}), [NC_OK_KEY]: ids.join(",") };
+        await admin.from("moloni_connections").update({ payment_map: stored }).eq("company_id", companyId);
+        const names = ids.map((id) => String(allSets.find((item) => String(item.document_set_id) === id)?.name ?? id)).join(", ");
+        return { error: `A série escolhida (${series.id}) não serve para notas de crédito. Séries aceites: ${names}. Escolhe uma em Definições › Integrações › «Série de notas de crédito». Nada foi emitido.` };
+      }
+      throw error;
+    }
     documentId = String(created.document_id ?? "");
   }
   if (!documentId) return { error: "O programa de faturação não devolveu a nota de crédito." };

@@ -12,6 +12,9 @@ export type MoloniStatus = {
   seriesFatura?: string | null;
   seriesFaturaRecibo?: string | null;
   seriesOrcamento?: string | null;
+  seriesNotaCredito?: string | null;
+  /** Series the program has accepted for credit notes (learned from a refused attempt). */
+  creditSeriesAccepted?: string[];
   taxId?: string | null;
   payments?: Record<string, string>;
   issueAs?: "fatura" | "fatura_recibo";
