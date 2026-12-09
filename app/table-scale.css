@@ -1,0 +1,17 @@
+/* OficinaPlan — proportional size of tables and table-like lists (Angelo, pt486u).
+   One knob: --table-scale. 0.85 = 85 % of the previous size; try 0.8 or 0.9 by changing only this value.
+   It uses the CSS `zoom` property, so fonts, row heights, padding, gaps, fixed column widths, badges, icons,
+   plate badges and corner radii inside a marked table all shrink together, like zooming out.
+   Marked elements carry the class «op-table-scale»:
+   - Painel «Obras em curso» board (.op-board2)
+   - Obra sheet lines table (the rounded wrapper around [data-testid=sheet-table])
+   - Obras / Serviços list, Clientes, Viaturas, Stock (inventário and movimentos de stock)
+   - Fornecedores e Compras entry lines, Pontos list, Agenda calendar grid
+   - Faturas / Recibos / Orçamentos lists, client «Conta corrente»
+   - Análise financeira tables
+   Not scaled: sidebar, page headers, pinned action buttons («Faturar», «+ Nova obra»), cards, printed documents. */
+:root { --table-scale: 0.85; }
+
+.op-table-scale { zoom: var(--table-scale); }
+
+@media print { .op-table-scale { zoom: 1; } }

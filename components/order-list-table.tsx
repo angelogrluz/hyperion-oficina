@@ -76,7 +76,7 @@ export function OrderListTable({ rows }: { rows: OrderRow[] }) {
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-[var(--line)] bg-white">
+    <div className="op-table-scale overflow-x-auto rounded-xl border border-[var(--line)] bg-white">
       <table className="w-full min-w-[860px] border-collapse text-xs">
         <thead className="bg-[var(--mist)] text-[var(--ink)]">
           <tr>

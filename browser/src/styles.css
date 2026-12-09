@@ -2,6 +2,7 @@
 @import "../../app/home-look.css";
 @import "../../app/obra-look.css";
 @import "../../app/financas-look.css";
+@import "../../app/table-scale.css";
 @source "../../components";
 @source "../../app";
 @source ".";

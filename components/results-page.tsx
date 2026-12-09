@@ -128,7 +128,7 @@ export function ResultsPage({ orders, purchases, purchaseLines, quotes = [] }: {
 
       <section className="fa-block" data-testid="comparacao">
         <h2 className="fa-block-title">Comparação com {kind === "semana" ? "a semana anterior" : kind === "mes" ? "o mês anterior" : "o ano anterior"} <span className="fa-muted">({previous.label})</span></h2>
-        <table className="fa-table">
+        <table className="fa-table op-table-scale">
           <thead><tr><th>Indicador</th><th className="fa-num">{KIND_LABEL[kind]} atual</th><th className="fa-num">Anterior</th><th className="fa-num">Variação</th></tr></thead>
           <tbody>
             <CompareRow label="Faturação (sem IVA)" now={sales.base} then={before.base} format={formatEUR} />
@@ -151,7 +151,7 @@ export function ResultsPage({ orders, purchases, purchaseLines, quotes = [] }: {
       <section className="fa-block" data-testid="horas-tecnicos">
         <h2 className="fa-block-title">Horas por técnico: registadas e faturadas</h2>
         <p className="fa-note">Registadas = o maior entre o ponto (entrada → saída) e o tempo em obras e serviços internos do Modo oficina. Faturadas = horas de MO das faturas, repartidas pelo tempo que cada técnico registou na obra (sem tempo registado, vão para o técnico atribuído). Eficiência = faturadas ÷ registadas.</p>
-        <table className="fa-table">
+        <table className="fa-table op-table-scale">
           <thead><tr><th>Técnico</th><th className="fa-num">Ponto</th><th className="fa-num">Em obras</th><th className="fa-num">Serv. internos</th><th className="fa-num">Registadas</th><th className="fa-num">MO faturada</th><th className="fa-num">Eficiência</th></tr></thead>
           <tbody>
             {team.rows.length === 0 ? <tr><td colSpan={7} className="fa-muted">Sem técnicos com horas neste período.</td></tr> : null}
@@ -300,7 +300,7 @@ function LabourVsParts({ sales }: { sales: ReturnType<typeof salesIn> }) {
       </dl>
       <h3 className="fa-sub-title">Produtos vendidos <span className="fa-muted">({sales.products.length})</span></h3>
       <p className="fa-note">Margem = valor vendido − custo de compra (o custo lançado na obra; sem custo lançado, a margem fica em branco).</p>
-      <table className="fa-table" data-testid="produtos-vendidos">
+      <table className="fa-table op-table-scale" data-testid="produtos-vendidos">
         <thead><tr><th>Referência</th><th>Descrição</th><th className="fa-num">Qtd.</th><th className="fa-num">Valor</th><th className="fa-num">Custo</th><th className="fa-num">Margem</th></tr></thead>
         <tbody>
           {rows.length === 0 ? <tr><td colSpan={6} className="fa-muted">Sem peças faturadas neste período.</td></tr> : null}
@@ -332,7 +332,7 @@ function MonthTable({ year, orders, purchases, purchaseLines, targets, onOpen }:
   return (
     <section className="fa-block" data-testid="mes-a-mes">
       <h2 className="fa-block-title">Mês a mês em {year} <span className="fa-muted">(tudo sem IVA)</span></h2>
-      <table className="fa-table">
+      <table className="fa-table op-table-scale">
         <thead><tr><th>Mês</th><th className="fa-num">Faturação</th><th className="fa-num">Objetivo</th><th className="fa-num">Diferença</th><th className="fa-num">Atingido</th><th className="fa-num">Compras</th><th className="fa-num">Margem</th><th className="fa-num">Objetivo</th></tr></thead>
         <tbody>
           {months.map((month, index) => {
@@ -394,7 +394,7 @@ function VatQuarter({ orders, purchases, purchaseLines }: { orders: ResultsOrder
           </label>
         </div>
       </div>
-      <table className="fa-table">
+      <table className="fa-table op-table-scale">
         <tbody>
           {row("Faturação (sem IVA)", totals.salesBase, "faturacao-base")}
           {row("Faturação (com IVA)", totals.salesTotal, "faturacao-total")}

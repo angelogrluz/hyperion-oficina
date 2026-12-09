@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 export function TableShell({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <div className="op-table-scale overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
       <table className="w-full min-w-[720px] border-collapse text-sm">{children}</table>
     </div>
   );

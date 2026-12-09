@@ -691,7 +691,7 @@ export function FolhaView({
               <span>Desc. {formatEUR(desc)}</span>
               <span>IVA {formatEUR(iva)}</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="op-table-scale overflow-x-auto">
               <table data-testid="sheet-table" className={`w-full table-fixed border-collapse text-[18px] text-[var(--charcoal)] ${wide ? (lineEditMode ? "min-w-[1476px]" : "min-w-[1444px]") : "min-w-[640px]"}`}>
                 <colgroup>
                   <col style={{ width: wide ? "36px" : "28px" }} />

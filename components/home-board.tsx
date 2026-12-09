@@ -47,7 +47,7 @@ export function HomeBoard({ sections }: { sections: Array<BoardSection<HomeRow>>
   const shown = visibleSections(sections);
   if (shown.length === 0) return <p className="op-empty" data-testid="quadro-obras">Nenhuma obra em curso.</p>;
   return (
-    <div className="op-board2" data-testid="quadro-obras">
+    <div className="op-board2 op-table-scale" data-testid="quadro-obras">
       <div className="op-cols" aria-hidden>
         <span>Marca</span>
         <span>Modelo</span>

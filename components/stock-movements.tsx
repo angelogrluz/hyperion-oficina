@@ -164,7 +164,7 @@ export function StockMovements({ data, initialRef = "" }: { data: StockMovementD
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-[var(--line)] bg-white">
+          <div className="op-table-scale overflow-x-auto rounded-xl border border-[var(--line)] bg-white">
             <table data-testid="movimento-tabela" className="w-full min-w-[980px] border-collapse text-[16px] text-[var(--charcoal)]">
               <thead className="bg-[var(--mist)] text-left">
                 <tr>

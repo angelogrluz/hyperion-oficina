@@ -357,7 +357,7 @@ export function PurchaseGrid({
         const open = activeRef === index;
         const litres = parseDecimal(line.quantity);
         return (
-          <div key={line.key} className={`rounded-xl bg-card p-3 ring-1 ring-foreground/10 ${open ? "relative z-30" : ""}`}>
+          <div key={line.key} className={`op-table-scale rounded-xl bg-card p-3 ring-1 ring-foreground/10 ${open ? "relative z-30" : ""}`}>
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
               <Field label="Data">
                 <Input data-cell={`${index}:date`} type="date" value={line.date} className="h-10 bg-background" onKeyDown={(event) => onEnter(event, index, "date")} onChange={(event) => patch(index, { date: event.target.value })} />

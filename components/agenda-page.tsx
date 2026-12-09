@@ -101,7 +101,7 @@ export function AgendaPage({ appointments, clients, vehicles, today }: { appoint
             <button type="button" className="h-9 rounded-lg px-3 text-[15px] text-[var(--glow)]" onClick={() => { setCursor(today); setDate(today); }}>Hoje</button>
           </div>
         </div>
-        <div className="grid min-w-[720px]" style={{ gridTemplateColumns: `72px repeat(${Math.max(shown.length, 1)}, minmax(0,1fr))` }}>
+        <div className="op-table-scale grid min-w-[720px]" style={{ gridTemplateColumns: `72px repeat(${Math.max(shown.length, 1)}, minmax(0,1fr))` }}>
           <div />
           {shown.map((day) => (
             <button key={day.iso} type="button" onClick={() => { setCursor(day.iso); setDate(day.iso); setView("dia"); }} className={`border-l border-[var(--line)] px-2 py-2 text-center text-[15px] ${day.iso === date ? "bg-[var(--glow)] text-white" : "bg-[var(--mist)]"}`}>

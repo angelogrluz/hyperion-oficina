@@ -47,7 +47,7 @@ export function ClientAccount({ client, invoices }: { client: { id: string; name
             Por pagar
           </label>
         </div>
-        <table className="w-full text-[16px]">
+        <table className="op-table-scale w-full text-[16px]">
           <thead>
             <tr className="text-left text-[14px] text-[var(--muted-text)]">
               <th className="px-3 py-2">Data</th>

@@ -31,7 +31,7 @@ export function PontosPage() {
         <p className="text-[16px] text-[var(--muted-text)]">{rows.length === 1 ? "1 picagem." : `${rows.length} picagens.`} Entradas e saídas do modo oficina.</p>
       </div>
       {rows.length === 0 ? <p className="rounded-xl border border-[var(--line)] bg-white px-4 py-6 text-[16px] text-[var(--muted-text)]">Ainda não há picagens. No tablet, em Modo oficina, usa «Picar o ponto».</p> : (
-        <ul className="divide-y rounded-xl border border-[var(--line)] bg-white">
+        <ul className="op-table-scale divide-y rounded-xl border border-[var(--line)] bg-white">
           {rows.map((row) => (
             <li key={row.id} data-testid="ponto-linha" className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-[18px]">
               <span>

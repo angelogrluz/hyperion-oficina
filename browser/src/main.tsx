@@ -175,7 +175,7 @@ function DocumentLists({ kind }: { kind: "faturas" | "recibos" | "orcamentos" })
     <section className="grid gap-3">
       <h1 className="text-[26px] font-semibold text-[var(--ink)]">{title}</h1>
       {rows.length === 0 ? <p className="text-[16px] text-[var(--muted-text)]">Ainda não há {title.toLowerCase()}.</p> : (
-        <ul className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-white">
+        <ul className="op-table-scale divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-white">
           {rows.map((row) => (
             <li key={row.id}>
               <Link href={row.href || "/"} className="flex items-center justify-between gap-3 px-3 py-3 hover:bg-[var(--paper)]">
