@@ -49,7 +49,8 @@ import { currentUser, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { officialDocumentPdf, openDocumentUrl } from "@/browser/src/moloni";
 import { creditSourceLines, issueCreditNoteRecord, rememberOfficialDocument } from "@/browser/src/store";
 import { CreditNoteForm } from "@/components/credit-note-form";
-import { creditableLines, creditNotesForAnalysis, creditNotesFromLogs, type CreditNote } from "@/lib/credit-notes";
+import { creditableLines, creditNotesFromLogs, type CreditNote } from "@/lib/credit-notes";
+import { analysisDay, purchaseCountsForVat } from "@/lib/financial-analysis";
 import { can } from "@/lib/user-settings";
 import { readSession } from "./shims/auth";
 import { bootCloud, cloudConfigured, readCloudUser, signOut, subscribeCloud } from "./cloud";
@@ -1036,21 +1037,68 @@ function AgendaScreen() {
 
 function ResultsScreen() {
   const snap = useSnap();
-  if (!snap) return null;
-  return (
-    <ResultsPage
-      orders={snap.orders.map((order) => ({
-        status: order.status,
-        invoiceNumber: order.invoiceNumber,
-        invoiceIssuedAt: order.invoiceIssuedAt,
-        dateOut: order.dateOut,
-        updatedAt: order.updatedAt,
-        lines: snap.lines.filter((line) => line.orderId === order.id).map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice, unitCost: line.unitCost, discountPercent: line.discountPercent, vatRate: line.vatRate })),
-      })).concat(creditNotesForAnalysis(creditNotesFromLogs(snap.invoiceLogs)))}
-      purchases={snap.purchases.map((purchase) => ({ id: purchase.id, date: purchase.date, voided: purchase.voided, documentType: purchase.documentType }))}
-      purchaseLines={snap.purchaseLines.map((line) => ({ purchaseId: line.purchaseId, quantity: line.quantity, cost: line.cost, vatRate: line.vatRate }))}
-    />
-  );
+  const data = useMemo(() => {
+    if (!snap) return null;
+    const linesByOrder = new Map<string, Snapshot["lines"]>();
+    for (const line of snap.lines) {
+      if (!line.orderId) continue;
+      const list = linesByOrder.get(line.orderId) ?? [];
+      list.push(line);
+      linesByOrder.set(line.orderId, list);
+    }
+    const orders = snap.orders.map((order) => ({
+      orderId: order.id,
+      status: order.status,
+      invoiceNumber: order.invoiceNumber,
+      invoiceIssuedAt: order.invoiceIssuedAt,
+      dateOut: order.dateOut,
+      updatedAt: order.updatedAt,
+      lines: (linesByOrder.get(order.id) ?? []).map((line) => ({
+        kind: toLineKind(line.kind),
+        ref: line.ref ?? "",
+        description: line.description,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        unitCost: line.unitCost,
+        discountPercent: line.discountPercent,
+        vatRate: line.vatRate,
+        purchaseCost: line.stockEntry?.cost ?? null,
+      })),
+    })).concat(creditNotesFromLogs(snap.invoiceLogs).map((note) => ({
+      orderId: note.orderId,
+      status: "nota_credito",
+      sign: -1 as const,
+      invoiceNumber: note.number,
+      invoiceIssuedAt: note.issuedAt,
+      dateOut: null,
+      updatedAt: note.issuedAt,
+      lines: note.lines.map((line) => ({
+        kind: toLineKind(line.kind),
+        ref: line.ref ?? "",
+        description: line.description,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        unitCost: line.unitCost,
+        discountPercent: line.discountPercent,
+        vatRate: line.vatRate,
+        purchaseCost: null,
+      })),
+    })));
+    const converted = new Set(snap.orders.map((order) => order.quoteId).filter(Boolean));
+    const quotes = snap.orders
+      // Imported history has no real quote behind it.
+      .filter((order) => order.invoiceProvider !== "importado" && !/import/i.test(order.notes ?? "") && (linesByOrder.get(order.id)?.length ?? 0) > 0)
+      .map((order) => ({ day: analysisDay(order.dateIn), approval: normalizeApproval(order.approval, order.status) as string }))
+      .concat(snap.quotes.filter((quote) => quote.status !== "convertido" && !converted.has(quote.id)).map((quote) => ({ day: analysisDay(quote.date), approval: quote.status === "recusado" ? "recusado" : quote.status === "aceite" || quote.status === "aprovado" ? "aprovado" : "aguarda" })));
+    return {
+      orders,
+      quotes,
+      purchases: snap.purchases.map((purchase) => ({ id: purchase.id, date: purchase.date, voided: purchase.voided, documentType: purchase.documentType, countsForVat: purchaseCountsForVat(purchase.documentType) })),
+      purchaseLines: snap.purchaseLines.map((line) => ({ purchaseId: line.purchaseId, quantity: line.quantity, cost: line.cost, vatRate: line.vatRate })),
+    };
+  }, [snap]);
+  if (!data) return null;
+  return <ResultsPage orders={data.orders} purchases={data.purchases} purchaseLines={data.purchaseLines} quotes={data.quotes} />;
 }
 
 function ClientScreen() {

@@ -25,6 +25,8 @@ export type CompanySettings = {
   logoDataUrl: string;
   openingHours?: DayHours[];
   targets?: Record<string, YearTarget>;
+  /** Labour-hours goal (Definições › Objetivos). Missing fields fall back to 35 h/week, 150 h/month at 45 €/h. */
+  labourTarget?: { weekHours?: number; monthHours?: number; rate?: number };
 };
 
 export type DayHours = {

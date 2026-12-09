@@ -53,7 +53,7 @@ const SECTIONS = [
   { id: "faturacao", title: "Faturação", subtitle: "A ligação faz-se em Integrações.", permit: "config.empresa" },
   { id: "matricula", title: "Matrícula", subtitle: "Onde vais buscar a foto da viatura, mais tarde.", permit: "config.empresa" },
   { id: "marcacoes", title: "Marcações", subtitle: "Duração de cada tipo de serviço na agenda.", permit: "config.empresa" },
-  { id: "objetivos", title: "Objetivos", subtitle: "Faturação e margem bruta do ano, mês a mês.", permit: "config.empresa" },
+  { id: "objetivos", title: "Objetivos", subtitle: "Faturação, margem bruta e horas de mão de obra.", permit: "config.empresa" },
   { id: "migracao", title: "Migração de Dados", subtitle: "Exportar e importar clientes, viaturas, fornecedores, serviços e produtos.", permit: "config.empresa" },
 ] as const;
 

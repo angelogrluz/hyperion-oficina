@@ -117,7 +117,7 @@ function purchaseSign(purchase: AnalysisPurchase, quantity: number) {
   return quantity;
 }
 
-function purchaseLineAmounts(purchase: AnalysisPurchase, line: AnalysisPurchaseLine) {
+export function purchaseLineAmounts(purchase: AnalysisPurchase, line: AnalysisPurchaseLine) {
   return lineAmounts({
     quantity: purchaseSign(purchase, line.quantity),
     unitPrice: line.cost,
@@ -127,8 +127,14 @@ function purchaseLineAmounts(purchase: AnalysisPurchase, line: AnalysisPurchaseL
   });
 }
 
-function postedPurchase(purchase: AnalysisPurchase) {
+export function postedPurchase(purchase: AnalysisPurchase) {
   return !purchase.voided && purchase.countsForVat !== false;
+}
+
+/** A delivery note (guia de remessa) is not a tax document: its goods are counted when the invoice is posted. */
+export function purchaseCountsForVat(documentType: string | undefined) {
+  const text = (documentType ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+  return !text.startsWith("guia");
 }
 
 /**
