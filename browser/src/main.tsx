@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams,
 import { usePathname, useSearchParams } from "next/navigation";
 import { Toaster } from "sonner";
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import { HomeBoard, type HomeRow } from "@/components/home-board";
 import { buildBoard } from "@/lib/home-board";
 import { readAssignments, subscribeOps } from "@/lib/workshop-ops";
@@ -243,6 +244,10 @@ function Home() {
         <HomeBoard sections={sections} />
         <TechnicianStatus orders={ordersForOficina(snap)} />
       </div>
+      {/* Pinned bottom right, like «Faturar» on the obra sheet. */}
+      <Link href="/ordens/nova" data-testid="nova-obra-painel" className="no-print op-nova-obra">
+        <Plus className="size-6" aria-hidden="true" /> Nova obra
+      </Link>
     </div>
   );
 }
