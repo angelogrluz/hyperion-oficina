@@ -12,6 +12,7 @@ import {
   nifCheckDigit,
   normalizePlate,
   platesMatch,
+  priceFromMargin,
   latestEntryCost,
   marginFromCost,
   prefillUnitCost,
@@ -102,3 +103,54 @@ test("hora de Lisboa no inverno e no verão", () => {
   const summer = zonedDateTime("2026-07-15", "09:30");
   assert.equal(summer.toISOString(), "2026-07-15T08:30:00.000Z");
 });
+
+test("margem escrita na folha → preço sem arredondar a cêntimos, margem mostrada exata", () => {
+  // O arredondamento a cêntimos dava 10,92 % para custo 2,38 e margem 11 % (obra 2026/359).
+  assert.equal(marginFromCost(2.38, salePrice(2.38, 11)), 10.92);
+  assert.equal(priceFromMargin(2.38, 11), 2.6418);
+  assert.equal(marginFromCost(2.38, priceFromMargin(2.38, 11)), 11);
+  assert.equal(priceFromMargin(3.12, 11), 3.4632);
+  assert.equal(priceFromMargin(35.29, 11), 39.1719);
+  // 6 casas no máximo, sem ruído de vírgula flutuante
+  assert.equal(priceFromMargin(2.3857, 11), 2.648127);
+  assert.equal(priceFromMargin(10, 40), 14);
+  assert.equal(priceFromMargin(0, 40), 0);
+});
+
+test("ida e volta margem ↔ preço: a margem escrita volta igual (custos e margens com 2 casas)", () => {
+  const margins = [0, 5, 10, 11, 12.5, 15, 20, 25, 30, 33.33, 40, 45.5, 50, 60, 75, 100];
+  let checked = 0;
+  for (let cents = 1; cents <= 20000; cents += 7) {
+    const cost = cents / 100;
+    for (const margin of margins) {
+      const price = priceFromMargin(cost, margin);
+      assert.equal(marginFromCost(cost, price), margin, `custo ${cost} margem ${margin} preço ${price}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 40000);
+});
+
+test("totais continuam a arredondar ao cêntimo com preços de 4–6 casas (custos 2,38 · 3,12 · 35,29 a 11 %)", () => {
+  const cases: Array<[number, number, number, number, number]> = [
+    // custo, quantidade, base esperada, IVA 23 % esperado, total esperado
+    [2.38, 8, 21.13, 4.86, 25.99],
+    [3.12, 6, 20.78, 4.78, 25.56],
+    [35.29, 1, 39.17, 9.01, 48.18],
+  ];
+  for (const [cost, quantity, base, vat, total] of cases) {
+    const unitPrice = priceFromMargin(cost, 11);
+    const amounts = lineAmounts({ quantity, unitPrice, unitCost: cost, vatRate: 23, discountPercent: 0 });
+    assert.equal(round2Check(amounts.base), base, `base ${cost}`);
+    assert.equal(amounts.vat, vat, `iva ${cost}`);
+    assert.equal(amounts.total, total, `total ${cost}`);
+  }
+  const all = sumTotals(cases.map(([cost, quantity]) => ({ quantity, unitPrice: priceFromMargin(cost, 11), unitCost: cost, vatRate: 23, discountPercent: 0 })));
+  assert.equal(all.base, 81.09); // Σ bases sem arredondar (81,0855), não Σ de linhas já arredondadas (81,08)
+  assert.equal(all.vat, 18.65);
+  assert.equal(all.total, 99.74);
+});
+
+function round2Check(value: number) {
+  return Math.round(value * 100) / 100;
+}

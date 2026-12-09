@@ -121,6 +121,16 @@ export function salePrice(cost: number, marginPercent: number) {
   return round2(cost * (1 + marginPercent / 100));
 }
 
+/**
+ * Unit price (without IVA) for a margin typed on an obra line. Not rounded to cents: it keeps up to 6 decimals
+ * (like any unit price on the sheet), so the margin shown for the line is exactly the one typed (11 % → 11,00).
+ * Line totals, obra totals and IVA still round like the invoicing program (see lineAmounts / sumTotals).
+ * Stock articles and purchases keep using salePrice (cents).
+ */
+export function priceFromMargin(cost: number, marginPercent: number) {
+  return roundPrice(cost * (1 + marginPercent / 100));
+}
+
 export function marginFromCost(cost: number, price: number) {
   if (!(cost > 0)) return 0;
   return round2((price / cost - 1) * 100);

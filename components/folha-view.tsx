@@ -19,7 +19,7 @@ import { ApprovalBadge } from "@/components/approval-badge";
 import { APPROVAL_LABEL, type Approval } from "@/lib/approval";
 import { readSymptoms, subscribeSymptoms, writeSymptoms, type SymptomItem } from "@/lib/browser-cache";
 import { LINE_KINDS, lineKindLabel } from "@/lib/line-kinds";
-import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, round2, roundPrice, salePrice } from "@/lib/domain";
+import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, priceFromMargin, round2, roundPrice, salePrice } from "@/lib/domain";
 import { formatEUR } from "@/lib/format";
 import type { StockLink } from "@/lib/stock-entry";
 import type { EditorArticle, EditorClient } from "@/components/document-editor";
@@ -271,7 +271,8 @@ export function FolhaView({
   const allowInvoice = can("faturacao.faturar");
   const technicians = readUsers().filter((user) => user.active && user.technician);
   const [suggestField, setSuggestField] = useState<"ref" | "description" | null>(null);
-  const [highlight, setHighlight] = useState(0);
+  // -1 = no article actively highlighted (arrow keys / mouse): Enter then adds exactly what was typed.
+  const [highlight, setHighlight] = useState(-1);
   const [suggestBox, setSuggestBox] = useState<{ top: number; left: number; width: number } | null>(null);
   const [clientOpen, setClientOpen] = useState(false);
   const [newClientOpen, setNewClientOpen] = useState(false);
@@ -330,14 +331,23 @@ export function FolhaView({
     });
     setDraft({ ...EMPTY_DRAFT });
     setSuggestField(null);
+    focusNewLine();
   }
 
-  function addFreeLine() {
+  // After adding a line, the cursor goes back to the new-line Descrição so he can keep typing.
+  function focusNewLine() {
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>('[data-testid="new-line-description"]')?.focus();
+    });
+  }
+
+  function addFreeLine(refocus = false) {
     if (!draft.description.trim() && !draft.ref.trim()) return;
     onAdd(draft);
     // Keep the family chosen for the next line (default «Novo (auto)»).
     setDraft({ ...EMPTY_DRAFT, kind: draft.kind });
     setSuggestField(null);
+    if (refocus) focusNewLine();
   }
 
   // A typed line that was never added must not be lost silently.
@@ -374,12 +384,13 @@ export function FolhaView({
       setHighlight((current) => (current + 1) % matches.length);
     } else if (event.key === "ArrowUp" && matches.length) {
       event.preventDefault();
-      setHighlight((current) => (current - 1 + matches.length) % matches.length);
+      setHighlight((current) => (current < 0 ? matches.length - 1 : (current - 1 + matches.length) % matches.length));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const chosen = matches[highlight] ?? matches[0];
+      // An article is only picked when it was actively highlighted; otherwise Enter adds exactly the typed text.
+      const chosen = highlight >= 0 ? matches[highlight] : undefined;
       if (chosen) chooseArticle(chosen);
-      else addFreeLine();
+      else addFreeLine(true);
     } else if (event.key === "Escape") {
       setSuggestField(null);
     }
@@ -388,7 +399,27 @@ export function FolhaView({
   function onDraftEnter(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    addFreeLine();
+    addFreeLine(true);
+  }
+
+  // Enter in any cell of an existing line: the value is committed (the cell loses focus), no line break,
+  // and the focus moves to the next editable cell; after the last cell of a row it goes to the next row,
+  // and after the last row to the new-line Descrição.
+  function onLineEnter(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    const target = event.target as HTMLElement;
+    if (!target.matches("input, textarea, select")) return;
+    event.preventDefault();
+    const table = target.closest("table");
+    const cells = Array.from(table?.querySelectorAll<HTMLElement>('tr[data-testid="sheet-line"] input:not(:disabled), tr[data-testid="sheet-line"] textarea:not(:disabled), tr[data-testid="sheet-line"] select:not(:disabled)') ?? []);
+    const next = cells[cells.indexOf(target) + 1] ?? table?.querySelector<HTMLElement>('[data-testid="new-line-description"]');
+    target.blur();
+    if (!next) return;
+    // After the commit has rendered: a cell focused earlier would keep the old value as its draft.
+    requestAnimationFrame(() => {
+      next.focus();
+      if (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) next.select();
+    });
   }
 
   const setSidebar = useSetSheetSidebar();
@@ -692,7 +723,7 @@ export function FolhaView({
               <span>IVA {formatEUR(iva)}</span>
             </div>
             <div className="op-table-scale overflow-x-auto">
-              <table data-testid="sheet-table" className={`w-full table-fixed border-collapse text-[18px] text-[var(--charcoal)] ${wide ? (lineEditMode ? "min-w-[1476px]" : "min-w-[1444px]") : "min-w-[640px]"}`}>
+              <table data-testid="sheet-table" className={`w-full table-fixed border-collapse text-[18px] text-[var(--charcoal)] ${wide ? (lineEditMode ? "min-w-[1490px]" : "min-w-[1458px]") : "min-w-[640px]"}`}>
                 <colgroup>
                   <col style={{ width: wide ? "36px" : "28px" }} />
                   {lineEditMode ? <col style={{ width: wide ? "32px" : "28px" }} /> : null}
@@ -705,7 +736,7 @@ export function FolhaView({
                   <col style={{ width: wide ? "60px" : "50px" }} />
                   <col style={{ width: wide ? "72px" : "58px" }} />
                   {showCosts && wide ? <col style={{ width: "68px" }} /> : null}
-                  {showCosts ? <col style={{ width: wide ? "84px" : "74px" }} /> : null}
+                  {showCosts ? <col style={{ width: wide ? "98px" : "84px" }} /> : null}
                   {showCosts ? <col style={{ width: wide ? "68px" : "50px" }} /> : null}
                   {showCosts && wide ? <col style={{ width: "148px" }} /> : null}
                   {showCosts ? <col style={{ width: wide ? "104px" : "90px" }} /> : null}
@@ -742,6 +773,7 @@ export function FolhaView({
                       data-testid="sheet-line"
                       data-line-key={row.line.key}
                       onClick={() => { if (lineEditMode) setSelectedKey(row.line.key); }}
+                      onKeyDown={onLineEnter}
                       className={`${row.line.kind === "peca" ? "bg-[#f5f6fa]" : "bg-white"} ${lineEditMode && selectedKey === row.line.key ? "outline outline-2 outline-[var(--glow)]" : ""} ${dropKey === row.line.key ? "shadow-[inset_0_3px_0_var(--glow)]" : ""}`}
                     >
                       <td className="overflow-hidden border-b border-[#eaeaf2] px-0.5 text-center">
@@ -805,7 +837,7 @@ export function FolhaView({
                               return;
                             }
                             const margin = marginFromCost(row.unitCost, row.unitPrice);
-                            onLine(row.line.key, { unitCost: moneyInput(cost), unitPrice: moneyInput(salePrice(cost, margin)) });
+                            onLine(row.line.key, { unitCost: moneyInput(cost), unitPrice: moneyInput(priceFromMargin(cost, margin)) });
                           }}
                         />
                       </td> : null}
@@ -822,7 +854,7 @@ export function FolhaView({
                             disabled={locked}
                             label="Margem"
                             testId="line-margin"
-                            onCommit={(margin) => onLine(row.line.key, { unitPrice: moneyInput(salePrice(row.unitCost, margin)) })}
+                            onCommit={(margin) => onLine(row.line.key, { unitPrice: moneyInput(priceFromMargin(row.unitCost, margin)) })}
                           />
                         ) : (
                           <span>{pt2(row.margin)}%</span>
@@ -858,7 +890,7 @@ export function FolhaView({
                   ))}
                   <tr className="border-t border-[#eaeaf2]">
                     <td className="px-0.5 text-center">
-                      <button type="button" data-testid="adicionar-linha" title="Adicionar linha (Enter)" className={`inline-grid size-7 place-items-center rounded-full bg-[#f5a623] text-[19px] leading-none font-bold text-white disabled:opacity-40 ${draftPending ? "animate-pulse ring-2 ring-[#f5a623] ring-offset-1" : ""}`} disabled={locked || (!draft.description.trim() && !draft.ref.trim())} onClick={addFreeLine} aria-label="Adicionar linha">+</button>
+                      <button type="button" data-testid="adicionar-linha" title="Adicionar linha (Enter)" className={`inline-grid size-7 place-items-center rounded-full bg-[#f5a623] text-[19px] leading-none font-bold text-white disabled:opacity-40 ${draftPending ? "animate-pulse ring-2 ring-[#f5a623] ring-offset-1" : ""}`} disabled={locked || (!draft.description.trim() && !draft.ref.trim())} onClick={() => addFreeLine(true)} aria-label="Adicionar linha">+</button>
                     </td>
                     {lineEditMode ? <td /> : null}
                     <td className="px-1 py-1">
@@ -872,9 +904,10 @@ export function FolhaView({
                         value={draft.description}
                         disabled={locked}
                         label="Descrição"
-                        onFocus={(element) => { setHighlight(0); placeSuggest("description", element); }}
+                        testId="new-line-description"
+                        onFocus={(element) => { setHighlight(-1); placeSuggest("description", element); }}
                         onKeyDown={onSuggestKey}
-                        onChange={(value) => { setHighlight(0); setDraft((current) => ({ ...current, description: value })); }}
+                        onChange={(value) => { setHighlight(-1); setDraft((current) => ({ ...current, description: value })); }}
                       />
                     </td>
                     {wide ? <td /> : null}
@@ -884,9 +917,9 @@ export function FolhaView({
                         disabled={locked}
                         label="Referência"
                         testId="new-line-ref"
-                        onFocus={(element) => { setHighlight(0); placeSuggest("ref", element); }}
+                        onFocus={(element) => { setHighlight(-1); placeSuggest("ref", element); }}
                         onKeyDown={onSuggestKey}
-                        onChange={(value) => { setHighlight(0); setDraft((current) => ({ ...current, ref: value.toUpperCase() })); }}
+                        onChange={(value) => { setHighlight(-1); setDraft((current) => ({ ...current, ref: value.toUpperCase() })); }}
                       />
                     </td>
                     {showCosts && wide ? <td /> : null}
@@ -955,7 +988,7 @@ export function FolhaView({
                           <button
                             type="button"
                             className={`flex w-full items-baseline justify-between gap-3 px-2 py-1.5 text-left ${index === highlight ? "bg-[var(--mist)] text-[var(--ink)]" : ""}`}
-                            onMouseEnter={() => setHighlight(index)}
+                            onMouseMove={(event) => { if (event.movementX || event.movementY) setHighlight(index); }}
                             onMouseDown={(event) => {
                               event.preventDefault();
                               chooseArticle(article);
