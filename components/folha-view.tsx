@@ -19,7 +19,7 @@ import { ApprovalBadge } from "@/components/approval-badge";
 import { APPROVAL_LABEL, type Approval } from "@/lib/approval";
 import { readSymptoms, subscribeSymptoms, writeSymptoms, type SymptomItem } from "@/lib/browser-cache";
 import { LINE_KINDS, lineKindLabel } from "@/lib/line-kinds";
-import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, priceFromMargin, round2, roundPrice, salePrice } from "@/lib/domain";
+import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, priceFromMargin, round2, roundPrice } from "@/lib/domain";
 import { formatEUR } from "@/lib/format";
 import type { StockLink } from "@/lib/stock-entry";
 import type { EditorArticle, EditorClient } from "@/components/document-editor";
@@ -324,7 +324,7 @@ export function FolhaView({
       description: normalizeArticleDescription(article.description),
       ref: article.ref,
       quantity: draft.quantity || "1",
-      unitPrice: moneyInput(salePrice(cost, margin)),
+      unitPrice: moneyInput(priceFromMargin(cost, margin)),
       unitCost: moneyInput(cost),
       vatRate: moneyInput(article.vatRate),
       articleId: article.id,
@@ -997,7 +997,7 @@ export function FolhaView({
                             <span>
                               <span className="font-mono font-semibold">{article.ref}</span> {normalizeArticleDescription(article.description)}
                             </span>
-                            <span className="shrink-0 text-[var(--muted-text)]">{article.family} · {margin}% · {formatEUR(salePrice(prefillUnitCost(article), margin))}</span>
+                            <span className="shrink-0 text-[var(--muted-text)]">{article.family} · {margin}% · {precise(priceFromMargin(prefillUnitCost(article), margin))} €</span>
                           </button>
                         </li>
                       );

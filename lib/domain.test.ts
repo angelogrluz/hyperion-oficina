@@ -154,3 +154,17 @@ test("totais continuam a arredondar ao cêntimo com preços de 4–6 casas (cust
 function round2Check(value: number) {
   return Math.round(value * 100) / 100;
 }
+
+test("artigo de stock escolhido na folha: preço com margem exata (6 casas), o PVP do stock continua ao cêntimo", () => {
+  // Custo 2,38 · margem 11 %: o PVP do stock (salePrice) é 2,64 e mostra 10,92 %; na folha a linha fica com 2,6418 e 11,00 %.
+  assert.equal(salePrice(2.38, 11), 2.64);
+  assert.equal(marginFromCost(2.38, salePrice(2.38, 11)), 10.92);
+  const picked = priceFromMargin(2.38, 11);
+  assert.equal(picked, 2.6418);
+  assert.equal(marginFromCost(2.38, picked), 11);
+  // Totais continuam ao cêntimo: 8 × 2,6418 = 21,1344 → base 21,13, IVA 4,86, total 25,99
+  const totals = sumTotals([{ quantity: 8, unitPrice: picked, unitCost: 2.38, vatRate: 23, discountPercent: 0 }]);
+  assert.equal(totals.base, 21.13);
+  assert.equal(totals.vat, 4.86);
+  assert.equal(totals.total, 25.99);
+});
