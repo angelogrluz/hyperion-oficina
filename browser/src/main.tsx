@@ -1139,6 +1139,8 @@ function ordersForOficina(snap: NonNullable<ReturnType<typeof useSnap>>): Oficin
         const hours = snap.lines.filter((line) => line.orderId === order.id && line.kind === "mao_de_obra").reduce((sum, line) => sum + line.quantity, 0);
         return hours > 0 ? hours : null;
       })(),
+      status: order.status,
+      invoiceNumber: order.invoiceNumber ?? null,
     };
   });
 }

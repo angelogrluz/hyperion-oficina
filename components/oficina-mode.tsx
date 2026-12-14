@@ -25,6 +25,7 @@ import {
   subscribeOps,
   workedMs,
 } from "@/lib/workshop-ops";
+import { technicianQueue } from "@/lib/technician-queue";
 
 export type OficinaOrder = {
   id: string;
@@ -34,6 +35,8 @@ export type OficinaOrder = {
   clientName: string;
   tasks: string[];
   serviceHours: number | null;
+  status: string;
+  invoiceNumber?: string | null;
 };
 
 export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[]; admin?: boolean }) {
@@ -76,7 +79,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   }, [admin, chat, caseFor, techId, serviceId, touched]);
 
   const tech = users.find((user) => user.id === techId);
-  const queue = readAssignments().filter((item) => item.userId === techId).sort((a, b) => a.position - b.position);
+  const queue = technicianQueue(readAssignments(), techId, orders);
   const running = techId ? openLog(techId) : null;
   const order = orders.find((item) => item.id === orderId);
 
