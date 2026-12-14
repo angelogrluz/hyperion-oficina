@@ -35,6 +35,8 @@ import { assignDocumentNumber, cloudActive, cloudConfigured, currentStateRevisio
 import { mergeById } from "@/lib/snapshot-merge";
 import { nextObraNumber } from "@/lib/obra-number";
 import { buildInvoiceLines } from "@/lib/invoice-payload";
+import { applyExternalInvoice, applyObraMigration, externalInvoiceProblem, type MigrationReport, type ObraMigrationPlan } from "@/lib/obra-migration";
+import { isAdmin } from "@/lib/user-settings";
 
 export type Client = {
   id: string;
@@ -1848,6 +1850,66 @@ export async function markOrderPaidRecord(orderId: string) {
     return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível registar o pagamento." };
   }
   return { ok: true as const };
+}
+
+/**
+ * «Marcar como faturada (externa)»: the obra was invoiced outside the app. No document is issued and the invoicing
+ * program is not called; the order only records the external number and date. Admin only.
+ */
+export async function markOrderInvoicedExternalRecord(orderId: string, input: { invoiceNumber: string; issuedOn: string }) {
+  if (!isAdmin()) return { ok: false as const, error: "Só o administrador pode marcar uma obra como faturada fora da aplicação." };
+  try {
+    await update((snap) => {
+      const problem = externalInvoiceProblem(snap.orders, orderId, input);
+      if (problem) throw new Error(problem);
+      const order = snap.orders.find((item) => item.id === orderId)!;
+      applyExternalInvoice(order, input);
+    });
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível marcar a obra como faturada." };
+  }
+  return { ok: true as const };
+}
+
+/**
+ * Applies a reviewed migration file of in-progress obras. The plan is applied to the state freshly read from the
+ * server and saved with that revision; if another device saved in between, the whole thing is re-read and re-applied
+ * (never merged over newer data). With `dryRun` nothing is saved. Admin only.
+ */
+export async function applyObraMigrationRecord(plan: ObraMigrationPlan, options: { dryRun?: boolean } = {}) {
+  if (!isAdmin()) return { ok: false as const, error: "Só o administrador pode aplicar uma migração.", report: null as MigrationReport | null };
+  if (!cloudActive()) return { ok: false as const, error: "A migração só se aplica na nuvem.", report: null as MigrationReport | null };
+  const run = chain.then(async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const loaded = await loadCompanyState({ settings: false });
+      if (!loaded) throw new Error("Sem sessão na nuvem.");
+      rememberLoadedDocuments(loaded);
+      const fresh: Snapshot = { workshop: workshopFromSettings(), ...loaded };
+      const result = applyObraMigration(fresh, plan);
+      if (result.errors.length) return { ok: false as const, error: result.errors.join("\n"), report: result.report };
+      if (options.dryRun) return { ok: true as const, report: result.report };
+      try {
+        await saveCompanyState(snapshotPayload(result.state));
+      } catch (error) {
+        if (error instanceof RevisionConflict && attempt < 2) continue;
+        throw error;
+      }
+      cloudMemory = result.state;
+      baseSnapshot = structuredClone(result.state);
+      notifySnapshot();
+      return { ok: true as const, report: result.report };
+    }
+    throw new Error("Os dados estão sempre a mudar noutro dispositivo. Tenta de novo.");
+  });
+  chain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  try {
+    return await run;
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível aplicar a migração.", report: null as MigrationReport | null };
+  }
 }
 
 export async function deleteAppointmentRecord(id: string) {

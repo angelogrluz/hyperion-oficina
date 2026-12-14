@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
-import { convertQuote, issueInvoice, issueQuote, markOrderPaid, restoreAfterFailedInvoice, saveOrder, saveQuote } from "@/app/actions/documents";
+import { convertQuote, issueInvoice, issueQuote, markOrderInvoicedExternal, markOrderPaid, restoreAfterFailedInvoice, saveOrder, saveQuote } from "@/app/actions/documents";
+import { isAdmin } from "@/lib/user-settings";
 import { consumerLimitError } from "@/lib/consumidor";
 import { lookupPlate } from "@/app/actions/plates";
 import { commitStockEntry, removeStockEntry } from "@/app/actions/purchases";
@@ -36,7 +37,7 @@ import { labourUnitPrice, readPriceSettings } from "@/lib/price-settings";
 import { readCompanySettings } from "@/lib/company-settings";
 import { readEcolubRate, subscribeEcolubRate } from "@/lib/ecolub-settings";
 import type { StockLink } from "@/lib/stock-entry";
-import { formatEUR, formatQty } from "@/lib/format";
+import { formatEUR, formatQty, lisbonParts } from "@/lib/format";
 import { APPROVAL_LABEL, normalizeApproval, type Approval } from "@/lib/approval";
 import { FUELS, ORDER_STATUSES, QUOTE_STATUSES, orderStatusLabel } from "@/lib/labels";
 import { workshopPath } from "@/lib/workshop-slug";
@@ -317,6 +318,11 @@ export function DocumentEditor({
   const [problem, setProblem] = useState(draft?.problem ?? initial.problem);
   const [notes, setNotes] = useState(draft?.notes ?? initial.notes);
   const [status, setStatus] = useState(draft?.status ?? initial.status);
+  const [externalOpen, setExternalOpen] = useState(false);
+  const [externalNumber, setExternalNumber] = useState("");
+  const [externalDate, setExternalDate] = useState("");
+  const [externalError, setExternalError] = useState<string | null>(null);
+  const [externalPending, setExternalPending] = useState(false);
   const [approval, setApproval] = useState<Approval>(normalizeApproval(draft?.approval ?? initial.approval, draft?.status ?? initial.status));
   const [approvalAt, setApprovalAt] = useState<string | null>(draft?.approvalAt ?? initial.approvalAt ?? null);
   const ecolubRate = useSyncExternalStore(subscribeEcolubRate, readEcolubRate, () => ecolubDefaults.rate);
@@ -1209,6 +1215,13 @@ export function DocumentEditor({
           creditNotes={creditNotes.map((note) => ({ ...note, href: workshopPath(note.href) }))}
           onOpenReceipt={invoice && (paid || (invoice.provider ?? "").toLowerCase() === "importado") ? () => { void openOfficial("recibo"); } : undefined}
           paid={paid}
+          onExternalInvoice={documentId && savedStatus === "concluida" && !invoice?.number && isAdmin() ? () => {
+            if (dirty) { toast.error("Guarda a obra antes de a marcar como faturada."); return; }
+            setExternalNumber("");
+            setExternalDate(lisbonParts().iso.slice(0, 10));
+            setExternalError(null);
+            setExternalOpen(true);
+          } : undefined}
           onMarkPaid={() => {
             if (!documentId) return;
             void markOrderPaid(documentId).then((result) => {
@@ -1218,6 +1231,44 @@ export function DocumentEditor({
             });
           }}
         />
+        <Dialog open={externalOpen} onOpenChange={(open) => { if (!externalPending) setExternalOpen(open); }}>
+          <DialogContent className="sm:max-w-md" data-testid="dialogo-faturada-externa">
+            <DialogHeader>
+              <DialogTitle>Marcar como faturada (externa)</DialogTitle>
+              <DialogDescription>
+                Usa só quando esta obra já foi faturada fora da aplicação. Não é emitido nenhum documento nem é contactado o programa de faturação: a obra passa a faturada com o número e a data que indicares e sai de «por faturar».
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              className="grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!documentId || externalPending) return;
+                setExternalPending(true);
+                setExternalError(null);
+                void markOrderInvoicedExternal(documentId, { invoiceNumber: externalNumber, issuedOn: externalDate }).then((result) => {
+                  setExternalPending(false);
+                  if (!result.ok) { setExternalError(result.error); return; }
+                  setExternalOpen(false);
+                  // The saved state is pushed to the open screens (the sheet remounts as invoiced): no page reload.
+                  toast.success(`Obra marcada como faturada (${externalNumber.trim()}).`);
+                });
+              }}
+            >
+              <label className="grid gap-1 text-sm font-medium">Número da fatura
+                <Input data-testid="externa-numero" value={externalNumber} autoFocus placeholder="FT2026/123" onChange={(event) => setExternalNumber(event.target.value)} />
+              </label>
+              <label className="grid gap-1 text-sm font-medium">Data da fatura
+                <Input data-testid="externa-data" type="date" value={externalDate} onChange={(event) => setExternalDate(event.target.value)} />
+              </label>
+              {externalError ? <p data-testid="externa-erro" className="text-sm text-[#b42318]">{externalError}</p> : null}
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={externalPending} onClick={() => setExternalOpen(false)}>Cancelar</Button>
+                <Button type="submit" data-testid="externa-confirmar" disabled={externalPending || !externalNumber.trim() || !externalDate}>Marcar como faturada</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
         <Dialog open={invoiceOpen} onOpenChange={(open) => setInvoiceOpen(open)}>
           <DialogContent className="sm:max-w-lg" data-testid="dialogo-faturar">
             <DialogHeader>

@@ -126,6 +126,7 @@ export function FolhaView({
   onOpenReceipt,
   paid,
   onMarkPaid,
+  onExternalInvoice,
   suppliers,
   onSaveClient,
   onCreateClient,
@@ -227,6 +228,8 @@ export function FolhaView({
   onOpenReceipt?: () => void;
   paid?: boolean;
   onMarkPaid?: () => void;
+  /** Admin only: the obra was invoiced outside the app (no document is issued). */
+  onExternalInvoice?: () => void;
   suppliers: { id: string; name: string }[];
   onSaveClient: (data: ClientForm) => Promise<{ ok: true } | { ok: false; error: string }>;
   onCreateClient: (data: ClientForm) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -1068,6 +1071,7 @@ export function FolhaView({
           {allowClose ? <Button type="button" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={locked || pending} onClick={() => withDraft((props) => props.onSave("concluida"))}>Fechar Processo</Button> : null}
           {canInvoice && allowInvoice ? <Button type="button" data-testid="faturar" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={pending || Boolean(invoiceHint && !draftPending)} title={invoiceHint ?? undefined} onClick={() => withDraft((props) => props.onInvoice())}>Faturar</Button> : null}
           {canInvoice && allowInvoice && invoiceHint && !draftPending ? <p data-testid="faturar-dica" className="text-[14px] text-[var(--muted-text)]">{invoiceHint}</p> : null}
+          {onExternalInvoice && !invoiceNumber ? <Button type="button" data-testid="faturada-externa" variant="outline" className="h-10 border-[var(--line)] bg-white text-[15px] text-[var(--charcoal)]" disabled={pending} onClick={onExternalInvoice}>Marcar como faturada (externa)</Button> : null}
           {/* Prints the official PDF fetched from the invoicing account (never an internal copy). */}
           {invoiceNumber ? <Link href={`/ordens/${documentId}/fatura?imprimir=1`} data-testid="imprimir-fatura" className="inline-flex h-10 items-center justify-center rounded-lg bg-[var(--glow)] text-[17px] font-semibold text-white">Imprimir fatura</Link> : null}
           {invoiceNumber && !paid ? <Button type="button" data-testid="registar-pagamento" className="h-10 bg-[#1f9d55] text-[17px] hover:bg-[#188a48]" disabled={pending} onClick={onMarkPaid}>Registar pagamento</Button> : null}

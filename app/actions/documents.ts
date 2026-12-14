@@ -399,6 +399,18 @@ export async function issueInvoice(orderId: string, paymentMethod = "Transferên
   return { ok: true, documentNumber: issued.documentNumber, provider: issued.providerLabel, url: issued.url ?? `/ordens/${orderId}/fatura` };
 }
 
+export async function markOrderInvoicedExternal(orderId: string, input: { invoiceNumber: string; issuedOn: string }): Promise<Result> {
+  await requireUser();
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  const number = input.invoiceNumber.trim();
+  if (!order || order.status !== "concluida" || order.invoiceNumber) return { ok: false, error: "Só uma obra com o processo fechado e sem fatura pode ser marcada como faturada." };
+  if (!number || !/^\d{4}-\d{2}-\d{2}$/.test(input.issuedOn)) return { ok: false, error: "Indica o número e a data da fatura." };
+  const issuedAt = dateOnly(input.issuedOn);
+  await prisma.order.update({ where: { id: orderId }, data: { status: "faturada", invoiceNumber: number, invoiceProvider: "importado", invoiceIssuedAt: issuedAt, invoiceSimulated: false, dateOut: order.dateOut ?? issuedAt } });
+  refresh();
+  return { ok: true };
+}
+
 export async function markOrderPaid(orderId: string): Promise<Result> {
   await requireUser();
   const order = await prisma.repairOrder.findUnique({ where: { id: orderId } });
