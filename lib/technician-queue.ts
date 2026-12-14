@@ -20,10 +20,18 @@ export function technicianQueue<T extends { id: string; status: string; invoiceN
   assignments: Assignment[],
   userId: string,
   orders: T[],
+  /** Obra this technician has an open work log on: it stays listed even if its status would hide it, so the running obra can be opened and stopped. */
+  runningOrderId = "",
 ): Assignment[] {
   if (!userId) return [];
   const byId = new Map(orders.map((order) => [order.id, order]));
-  return assignments
+  const listed = assignments
     .filter((item) => item.userId === userId && isOpenForTechnician(byId.get(item.orderId)))
     .sort((a, b) => a.position - b.position);
+  if (runningOrderId && byId.has(runningOrderId) && !listed.some((item) => item.orderId === runningOrderId)) {
+    const own = assignments.find((item) => item.userId === userId && item.orderId === runningOrderId);
+    listed.unshift(own ?? { orderId: runningOrderId, userId, position: -1 });
+  }
+  return listed;
 }
+

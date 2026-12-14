@@ -50,3 +50,18 @@ test("the assignments themselves are not changed", () => {
   technicianQueue(assignments, tec, orders);
   assert.equal(JSON.stringify(assignments), before);
 });
+
+test("an obra the technician is clocked in on stays in the list even when its status would hide it", () => {
+  assert.deepEqual(technicianQueue(assignments, tec, orders, "o-fechada").map((item) => item.orderId), ["o-fechada", "o-aberta", "o-curso"]);
+  // running on an obra that is not assigned to this technician: listed first anyway
+  const withOther = [...orders, { id: "o-outro-tec", status: "concluida", invoiceNumber: null }];
+  const assignedOther: Assignment[] = [...assignments, { orderId: "o-outro-tec", userId: other, position: 1 }];
+  assert.deepEqual(technicianQueue(assignedOther, tec, withOther, "o-outro-tec").map((item) => item.orderId), ["o-outro-tec", "o-aberta", "o-curso"]);
+  // a running obra that exists but is not assigned anywhere is listed too
+  assert.deepEqual(technicianQueue(assignments, tec, withOther, "o-outro-tec").map((item) => item.orderId), ["o-outro-tec", "o-aberta", "o-curso"]);
+  // a running obra that no longer exists is not listed; an already listed running obra is not duplicated
+  assert.deepEqual(technicianQueue(assignments, tec, orders, "o-apagada").map((item) => item.orderId), ["o-aberta", "o-curso"]);
+  assert.deepEqual(technicianQueue(assignments, tec, orders, "o-curso").map((item) => item.orderId), ["o-aberta", "o-curso"]);
+  // faturada obras without a running clock stay hidden
+  assert.ok(!technicianQueue(assignments, tec, orders, "o-fechada").some((item) => ["o-externa", "o-historico", "o-normal"].includes(item.orderId)));
+});

@@ -8,7 +8,7 @@ import { readTheme, subscribeTheme } from "@/lib/theme";
 import { pinMatches, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { readSession } from "@/browser/src/shims/auth";
 import { recordPath } from "@/lib/nav-history";
-import { paceClass } from "@/lib/pace";
+import { runningTimeClass } from "@/lib/running-time";
 import {
   assignTechnician,
   finishWork,
@@ -79,8 +79,8 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   }, [admin, chat, caseFor, techId, serviceId, touched]);
 
   const tech = users.find((user) => user.id === techId);
-  const queue = technicianQueue(readAssignments(), techId, orders);
   const running = techId ? openLog(techId) : null;
+  const queue = technicianQueue(readAssignments(), techId, orders, running?.kind === "obra" ? running.targetId : "");
   const order = orders.find((item) => item.id === orderId);
 
   function identify(id: string) {
@@ -280,7 +280,7 @@ function TechnicianTable({ users, orders, services, now }: { users: Array<{ id: 
                 <td className="px-3 py-3 font-semibold">{user.name}</td>
                 <td className="px-3 py-3">{order?.vehicle || service?.name || "Livre"}</td>
                 <td className="px-3 py-3">{order?.number ?? "—"}</td>
-                <td className={`px-3 py-3 font-semibold tabular-nums ${open?.kind === "obra" ? paceClass(elapsed, hours) : ""}`}>{open ? formatClock(elapsed) : "—"}</td>
+                <td data-testid="linha-decorrido" className={`px-3 py-3 font-semibold tabular-nums ${open ? runningTimeClass(elapsed, open.kind === "obra" ? hours : null) : ""}`}>{open ? formatClock(elapsed) : "—"}</td>
                 <td className="px-3 py-3 tabular-nums">{hours ? formatClock(hours * 3_600_000) : "—"}</td>
               </tr>
             );
@@ -326,7 +326,7 @@ export function TechnicianStatus({ orders }: { orders: OficinaOrder[] }) {
             : [place.vehicle, place.number].filter(Boolean).join(" · ") || place.plate;
           // Estimated time = labour hours of the obra (same source as «Tempo estipulado» in Modo oficina).
           const hours = order?.serviceHours ?? null;
-          const pace = order ? paceClass(elapsedMs, hours) : "";
+          const pace = runningTimeClass(elapsedMs, order ? hours : null);
           return (
             <li key={tech.id} data-testid="tecnico-ocupado" className="rounded-xl bg-[var(--mist)] px-3 py-2 text-[17px] text-[var(--text)]">
               <span className="font-semibold">{tech.name}</span>
