@@ -31,7 +31,7 @@ import { dateOnly, lisbonParts, zonedDateTime } from "@/lib/format";
 import type { StockArticle, StockEntryInput, StockLink } from "@/lib/stock-entry";
 import { buildInvoiceDraft } from "@/lib/invoice/draft";
 import { mockMoloniAdapter } from "@/lib/invoice/mock-moloni";
-import { assignDocumentNumber, cloudActive, cloudConfigured, loadCompanyState, RevisionConflict, saveCompanyState } from "./cloud";
+import { assignDocumentNumber, cloudActive, cloudConfigured, currentStateRevision, loadCompanyState, RevisionConflict, saveCompanyState, setRemoteStateHandler } from "./cloud";
 import { mergeById } from "@/lib/snapshot-merge";
 import { nextObraNumber } from "@/lib/obra-number";
 import { buildInvoiceLines } from "@/lib/invoice-payload";
@@ -356,7 +356,7 @@ async function persistCloud(draft: Snapshot) {
       return current;
     } catch (error) {
       if (!(error instanceof RevisionConflict) || attempt === 2) throw error;
-      const loaded = await loadCompanyState();
+      const loaded = await loadCompanyState({ settings: false });
       if (!loaded) throw error;
       rememberLoadedDocuments(loaded);
       const remote = { workshop: workshopFromSettings(), ...loaded };
@@ -379,6 +379,31 @@ async function persistCloud(draft: Snapshot) {
   }
   return current;
 }
+
+/**
+ * Another device saved: bring this device's copy up to date and tell the screens. It runs on the same queue as
+ * local saves, so it never interleaves with one, and it is skipped when this device is already at that revision.
+ * A save from this device that was made on older data is still refused by the revision check and merged.
+ */
+export function refreshFromCloud(knownRevision: number) {
+  if (!cloudActive()) return Promise.resolve();
+  const run = chain.then(async () => {
+    if (!cloudMemory || knownRevision <= currentStateRevision()) return;
+    const loaded = await loadCompanyState({ settings: false });
+    if (!loaded) return;
+    rememberLoadedDocuments(loaded);
+    cloudMemory = { workshop: workshopFromSettings(), ...loaded };
+    baseSnapshot = structuredClone(cloudMemory);
+    notifySnapshot();
+  });
+  chain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+setRemoteStateHandler(refreshFromCloud);
 
 export async function resetDemo() {
   if (cloudActive()) throw new Error("Na nuvem não se repõem os dados de demonstração.");

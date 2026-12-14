@@ -2,6 +2,7 @@ import { createClient, type Session, type SupabaseClient } from "@supabase/supab
 import { blankCompany } from "@/lib/company-settings";
 import { CLOUD_OWNER_KEY, CLOUD_SESSION_FLAG, DEVICE_STASH_KEY } from "@/lib/cloud-session";
 import { billingLabel } from "@/lib/moloni/service";
+import { deepEqual, mergeSettings } from "@/lib/settings-merge";
 import type { StockLink } from "@/lib/stock-entry";
 
 const env = (import.meta.env ?? {}) as ImportMetaEnv & { VITE_SUPABASE_URL?: string; VITE_SUPABASE_ANON_KEY?: string };
@@ -317,27 +318,61 @@ function writeRaw(key: string, value: unknown) {
   localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
 }
 
-export function applyRemoteSettings(row: Record<string, unknown> | null) {
-  if (!row) return;
+type SettingsBlob = ReturnType<typeof collectSettings>;
+
+/** The server row (snake_case) in the same shape as `collectSettings()`. */
+function blobFromRow(row: Record<string, unknown>): SettingsBlob {
+  const pick = (value: unknown, fallback: unknown) => (value == null ? fallback : value);
+  return {
+    company: pick(row.company, {}),
+    prices: pick(row.prices, {}),
+    users: pick(row.users, []),
+    permissions: pick(row.permissions, {}),
+    billing: pick(row.billing, {}),
+    plateLookup: pick(row.plate_lookup, {}),
+    serviceTypes: pick(row.service_types, []),
+    internalServices: pick(row.internal_services, []),
+    ecolub: typeof row.ecolub === "string" ? row.ecolub : null,
+    assignments: pick(row.assignments, []),
+    workLogs: pick(row.work_logs, []),
+    punches: pick(row.punches, []),
+    symptoms: pick(row.symptoms, {}),
+  } as SettingsBlob;
+}
+
+function applyBlob(blob: SettingsBlob) {
   applyingRemote = true;
   try {
-    writeRaw(SETTING_KEYS.company, row.company);
-    writeRaw(SETTING_KEYS.prices, row.prices);
-    writeRaw(SETTING_KEYS.users, row.users);
-    writeRaw(SETTING_KEYS.permissions, row.permissions);
-    writeRaw(SETTING_KEYS.billing, row.billing);
-    writeRaw(SETTING_KEYS.plateLookup, row.plate_lookup);
-    writeRaw(SETTING_KEYS.serviceTypes, row.service_types);
-    writeRaw(SETTING_KEYS.internalServices, row.internal_services);
-    if (typeof row.ecolub === "string") localStorage.setItem(SETTING_KEYS.ecolub, row.ecolub);
-    writeRaw(SETTING_KEYS.assignments, row.assignments);
-    writeRaw(SETTING_KEYS.workLogs, row.work_logs);
-    writeRaw(SETTING_KEYS.punches, row.punches);
-    writeRaw(SETTING_KEYS.symptoms, row.symptoms);
+    writeRaw(SETTING_KEYS.company, blob.company);
+    writeRaw(SETTING_KEYS.prices, blob.prices);
+    writeRaw(SETTING_KEYS.users, blob.users);
+    writeRaw(SETTING_KEYS.permissions, blob.permissions);
+    writeRaw(SETTING_KEYS.billing, blob.billing);
+    writeRaw(SETTING_KEYS.plateLookup, blob.plateLookup);
+    writeRaw(SETTING_KEYS.serviceTypes, blob.serviceTypes);
+    writeRaw(SETTING_KEYS.internalServices, blob.internalServices);
+    if (typeof blob.ecolub === "string") localStorage.setItem(SETTING_KEYS.ecolub, blob.ecolub);
+    writeRaw(SETTING_KEYS.assignments, blob.assignments);
+    writeRaw(SETTING_KEYS.workLogs, blob.workLogs);
+    writeRaw(SETTING_KEYS.punches, blob.punches);
+    writeRaw(SETTING_KEYS.symptoms, blob.symptoms);
   } finally {
     applyingRemote = false;
   }
   window.dispatchEvent(new Event("oficinaplan-settings"));
+}
+
+// What the server had the last time this device synced (the common ancestor of the three-way merge)
+// and the `updated_at` of that row.
+let settingsBase: SettingsBlob | null = null;
+let settingsSeenAt = "";
+
+/** First load or full replacement from the server: local copy = server copy. */
+export function applyRemoteSettings(row: Record<string, unknown> | null) {
+  if (!row) return;
+  settingsBase = blobFromRow(row);
+  settingsSeenAt = String(row.updated_at ?? "");
+  applyBlob(settingsBase);
 }
 
 export function cloudActive() {
@@ -348,7 +383,7 @@ let pushTimer = 0;
 export function afterLocalWrite() {
   if (applyingRemote || !cloudActive()) return;
   window.clearTimeout(pushTimer);
-  pushTimer = window.setTimeout(() => { void pushSettingsOnly(); }, 400);
+  pushTimer = window.setTimeout(() => { void reconcileSettings(); }, 400);
 }
 
 export async function ensureOwnerStaff(user: CloudUser | null) {
@@ -390,15 +425,132 @@ async function ensureRemoteIdentity(user: CloudUser | null) {
   } finally {
     applyingRemote = false;
   }
-  await pushSettingsOnly();
+  await reconcileSettings();
 }
 
-async function pushSettingsOnly() {
+/**
+ * Settings (users, technician assignments, work logs, picagens, prices…) live in one server row that every
+ * device writes whole. To keep a stale device from overwriting newer data, every write goes through here:
+ * read the server row, merge it with this device's copy (three-way, see lib/settings-merge.ts), apply what is
+ * new from other devices locally, push the result only if it differs from the server, then read it back and
+ * repeat if another device wrote in between. Runs one at a time.
+ */
+let settingsQueue: Promise<unknown> = Promise.resolve();
+
+export function reconcileSettings() {
+  const run = settingsQueue.then(doReconcile).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); });
+  settingsQueue = run;
+  return run;
+}
+
+async function doReconcile() {
   const db = supabase();
-  if (!db || !current) return;
-  const settings = collectSettings();
-  const { error } = await db.rpc("save_company_settings", { settings: settings as never });
-  if (error) console.error(error.message);
+  if (!db || !current || !cloudActive()) return;
+  const cid = current.companyId as string;
+  for (let round = 0; round < 3; round += 1) {
+    const { data, error } = await db.from("company_settings").select("*").eq("company_id", cid).maybeSingle();
+    if (error) { console.error(error.message); return; }
+    const local = collectSettings();
+    if (!data) {
+      const first = await db.rpc("save_company_settings", { settings: local as never });
+      if (first.error) console.error(first.error.message);
+      else notifyPeers();
+      return;
+    }
+    const remote = blobFromRow(data as Row);
+    const seenAt = String((data as Row).updated_at ?? "");
+    const merged = settingsBase && seenAt === settingsSeenAt && deepEqual(settingsBase, remote)
+      ? local // the server has not changed since the last sync: whatever differs is this device's own change
+      : (mergeSettings(settingsBase as Record<string, unknown> | null, local, remote) as SettingsBlob);
+    if (!deepEqual(merged, local)) applyBlob(merged);
+    if (deepEqual(merged, remote)) {
+      settingsBase = remote;
+      settingsSeenAt = seenAt;
+      return;
+    }
+    const { error: saveError } = await db.rpc("save_company_settings", { settings: merged as never });
+    if (saveError) { console.error(saveError.message); return; }
+    // The next round reads the row back: if another device wrote meanwhile, it is merged in (base stays the old one).
+    settingsSeenAt = "";
+    notifyPeers();
+  }
+}
+
+// ---- Live sync: other devices' changes show up without reloading ---------------------------------------
+// 1) a tiny broadcast message ("something changed") over Supabase Realtime wakes the other devices at once;
+// 2) a light poll (every 6 s while the tab is visible, and when it becomes visible/online again) catches
+//    anything the broadcast missed (a sleeping tablet, a dropped connection).
+// Both only ask «did the server's settings row or the state revision change?» and then reload that part.
+type RemoteStateHandler = (revision: number) => Promise<void> | void;
+let remoteStateHandler: RemoteStateHandler | null = null;
+let liveFor = "";
+let liveTimer = 0;
+let liveChannel: ReturnType<SupabaseClient["channel"]> | null = null;
+let liveChannelReady = false;
+let checking = false;
+
+export function setRemoteStateHandler(handler: RemoteStateHandler) {
+  remoteStateHandler = handler;
+}
+
+function notifyPeers() {
+  if (!liveChannel || !liveChannelReady) return;
+  void liveChannel.send({ type: "broadcast", event: "changed", payload: { at: Date.now() } }).catch(() => undefined);
+}
+
+export async function checkRemote() {
+  const db = supabase();
+  if (!db || !current || !cloudActive() || checking) return;
+  checking = true;
+  try {
+    const cid = current.companyId as string;
+    const [settings, revision] = await Promise.all([
+      db.from("company_settings").select("updated_at").eq("company_id", cid).maybeSingle(),
+      db.from("companies").select("state_revision").eq("id", cid).maybeSingle(),
+    ]);
+    if (!settings.error && settings.data && String((settings.data as Row).updated_at ?? "") !== settingsSeenAt) await reconcileSettings();
+    const remoteRevision = !revision.error && revision.data ? Number((revision.data as Row).state_revision) : NaN;
+    if (Number.isFinite(remoteRevision) && revisionKnown && remoteRevision > stateRevision && remoteStateHandler) await remoteStateHandler(remoteRevision);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+  } finally {
+    checking = false;
+  }
+}
+
+function stopLiveSync() {
+  window.clearInterval(liveTimer);
+  liveTimer = 0;
+  if (liveChannel) void supabase()?.removeChannel(liveChannel);
+  liveChannel = null;
+  liveChannelReady = false;
+  liveFor = "";
+  document.removeEventListener("visibilitychange", onVisible);
+  window.removeEventListener("online", onVisible);
+  window.removeEventListener("focus", onVisible);
+}
+
+function onVisible() {
+  if (document.visibilityState === "visible") void checkRemote();
+}
+
+export function startLiveSync() {
+  const db = supabase();
+  if (!db || !current || !cloudActive() || typeof window === "undefined") return;
+  const cid = current.companyId as string;
+  if (liveFor === cid) return;
+  if (liveFor) stopLiveSync();
+  liveFor = cid;
+  liveTimer = window.setInterval(() => {
+    if (current?.companyId !== liveFor || !cloudActive()) { stopLiveSync(); return; }
+    if (document.visibilityState === "visible") void checkRemote();
+  }, 6000);
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("online", onVisible);
+  window.addEventListener("focus", onVisible);
+  liveChannel = db.channel(`oficinaplan-live:${cid}`, { config: { broadcast: { self: false } } })
+    .on("broadcast", { event: "changed" }, () => { void checkRemote(); })
+    .subscribe((status) => { liveChannelReady = status === "SUBSCRIBED"; });
 }
 
 let stateRevision = 0;
@@ -419,7 +571,10 @@ export async function saveCompanyState(payload: Record<string, unknown>) {
   const db = supabase();
   if (!db || !current) return stateRevision;
   const { settings, ...rest } = payload;
-  const body = { ...rest, settings: settings ?? collectSettings(), ...(revisionKnown ? { baseRevision: stateRevision } : {}) };
+  // The state save also writes the settings row: make sure ours are merged with the server's first.
+  if (!settings) await reconcileSettings();
+  const sentSettings = settings ?? collectSettings();
+  const body = { ...rest, settings: sentSettings, ...(revisionKnown ? { baseRevision: stateRevision } : {}) };
   const { data, error } = await db.rpc("save_company_state", { payload: body as never });
   if (error) {
     if (error.message.toLowerCase().includes("revision desatualizada")) throw new RevisionConflict();
@@ -430,6 +585,10 @@ export async function saveCompanyState(payload: Record<string, unknown>) {
     stateRevision = next;
     revisionKnown = true;
   }
+  // The server row was rewritten by this save: it is the new common ancestor; re-read its timestamp on the next check.
+  settingsBase = sentSettings as SettingsBlob;
+  settingsSeenAt = "";
+  notifyPeers();
   return stateRevision;
 }
 
@@ -462,10 +621,13 @@ async function selectCompanyRows(table: string, companyId: string) {
   return { data, error: null as { message: string } | null };
 }
 
-export async function loadCompanyState() {
+export async function loadCompanyState(options: { settings?: boolean } = {}) {
   const db = supabase();
   if (!db || !current) return null;
-  const cid = current.companyId;
+  const cid = current.companyId as string;
+  // The revision is read BEFORE the rows: if someone saves while the rows load, this device holds an older
+  // revision than the data it shows, so its next save is refused and merged instead of overwriting.
+  const revisionFirst = await db.from("companies").select("state_revision").eq("id", cid).maybeSingle();
   const [clients, vehicles, articles, suppliers, orders, quotes, lines, purchases, purchaseLines, appointments, invoiceLogs, settings] = await Promise.all([
     selectCompanyRows("clients", cid),
     selectCompanyRows("vehicles", cid),
@@ -482,13 +644,14 @@ export async function loadCompanyState() {
   ]);
   const failed = [clients, vehicles, articles, suppliers, orders, quotes, lines, purchases, purchaseLines, appointments, invoiceLogs, settings].find((result) => result.error);
   if (failed?.error) throw new Error(failed.error.message);
-  const revision = await db.from("companies").select("state_revision").eq("id", cid).maybeSingle();
-  if (!revision.error && revision.data && "state_revision" in revision.data) {
-    stateRevision = Number(revision.data.state_revision) || 0;
+  if (!revisionFirst.error && revisionFirst.data && "state_revision" in revisionFirst.data) {
+    stateRevision = Number(revisionFirst.data.state_revision) || 0;
     revisionKnown = true;
   }
-  if (settings.data) applyRemoteSettings(settings.data as Row);
+  // The settings are only replaced wholesale on the first load; later reloads go through reconcileSettings.
+  if (settings.data && options.settings !== false) applyRemoteSettings(settings.data as Row);
   await ensureOwnerStaff(current);
+  startLiveSync();
   return {
     clients: ((clients.data ?? []) as Row[]).map((row) => ({
       id: String(row.id), name: String(row.name ?? ""), nif: String(row.nif ?? ""), phone: String(row.phone ?? ""), email: String(row.email ?? ""),

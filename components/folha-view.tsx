@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { can, readCurrentUserId, readUsers, subscribeAccess } from "@/lib/user-settings";
+import { can, isAdmin, readCurrentUserId, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { AjudaObraPanel } from "@/components/ajuda-chat";
 import { cloudActive } from "@/browser/src/cloud";
 import { assignTechnician, formatClock, readAssignments, readLogs, setWaiting, subscribeOps, technicianOf, waitingOf, WAITING_LABEL, workedMs, type Waiting } from "@/lib/workshop-ops";
@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { PackagePlus, Pencil, Plus, X } from "lucide-react";
 import { ClientSearch } from "@/components/client-picker";
 import type { ClientSeed, SearchableVehicle } from "@/lib/client-search";
+import { WorkLogEditor } from "@/components/work-log-editor";
 import { ClientEditDialog, NewClientDialog, StockEntryDialog, type ClientForm } from "@/components/sheet-dialogs";
 import { useSetSheetHeader, useSetSheetSidebar } from "@/components/sheet-sidebar";
 import { Button } from "@/components/ui/button";
@@ -256,6 +257,7 @@ export function FolhaView({
   const [draft, setDraft] = useState({ ...EMPTY_DRAFT });
   useSyncExternalStore(subscribeAccess, readCurrentUserId, () => "u-angelo");
   const [clockNow, setClockNow] = useState(() => Date.now());
+  const [timesOpen, setTimesOpen] = useState(false);
   useEffect(() => {
     const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -1114,6 +1116,12 @@ export function FolhaView({
             </select>
           </label>
           <p data-testid="tempo-trabalhado" className="mt-2 text-[22px] font-semibold">Tempo trabalhado: {formatClock(workedMs(documentId || "", clockNow))}</p>
+          {documentId && isAdmin() ? (
+            <>
+              <button type="button" data-testid="corrigir-tempos-abrir" className="mt-1 h-9 rounded border border-[var(--line)] px-3 text-[15px] font-semibold text-[var(--charcoal)] hover:bg-[var(--mist)]" onClick={() => setTimesOpen(true)}>Corrigir tempos</button>
+              <WorkLogEditor orderId={documentId} orderLabel={number || "obra"} open={timesOpen} onClose={() => setTimesOpen(false)} />
+            </>
+          ) : null}
         </div>
         {documentId && cloudActive() ? <div className="shrink-0"><AjudaObraPanel orderId={documentId} /></div> : null}
         <div className="shrink-0 rounded border border-[#eaeaf2] bg-white p-2 text-[16px] text-[var(--charcoal)]">

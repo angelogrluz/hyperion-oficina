@@ -82,6 +82,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
 
   function identify(id: string) {
     setTechId(id);
+    setServiceId("");
     setOrderId("");
     setChat(false);
   }
@@ -133,22 +134,6 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
               <button key={user.id} type="button" data-testid="tecnico-nome" className="h-12 rounded-xl bg-[var(--glow-deep)] px-4 text-[18px] font-semibold text-white" onClick={() => identify(user.id)}>{user.name}</button>
             ))}
           </div>
-          {admin ? null : (
-            <label className="grid gap-1 text-[18px] font-semibold" data-testid="servicos-internos">Serviços internos
-              <select data-testid="servicos-internos-lista" value={serviceId} onChange={(event) => setServiceId(event.target.value)} className="h-14 rounded-2xl border-2 border-[var(--charcoal)] bg-white px-3 text-[20px]">
-                <option value="">Escolher…</option>
-                {services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
-              </select>
-            </label>
-          )}
-          {admin || !serviceId ? null : (
-            <div className="grid gap-2">
-              <p className="text-[16px]">Quem começa {services.find((service) => service.id === serviceId)?.name}?</p>
-              {users.map((user) => (
-                <button key={user.id} type="button" className="h-12 rounded-xl bg-[var(--glow-deep)] text-[18px] font-semibold text-white" onClick={() => { startWork(user.id, "interno", serviceId); setServiceId(""); }}>{user.name}</button>
-              ))}
-            </div>
-          )}
           {admin ? null : <TechnicianTable users={users} orders={orders} services={services} now={now} />}
         </div>
       ) : order ? (

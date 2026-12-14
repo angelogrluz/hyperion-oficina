@@ -221,6 +221,12 @@ export function can(permission: string, user = currentUser()) {
   return Boolean(readMatrix()[user.role]?.[permission]);
 }
 
+/** Only the administrator (or the company owner signed in) may correct clocked times. */
+export function isAdmin(user = currentUser()) {
+  if (companyOwnerSignedIn()) return true;
+  return Boolean(user?.active && user.role === "admin");
+}
+
 export function pinMatches(userId: string, pin: string) {
   const user = readUsers().find((item) => item.id === userId);
   return Boolean(user?.pin && user.pin === pin.trim());
