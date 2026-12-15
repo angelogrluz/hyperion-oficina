@@ -158,8 +158,14 @@ async function rowOf(admin: Admin, companyId: string) {
   return data;
 }
 
-function publicStatus(admin: Admin, companyId: string) {
-  return rowOf(admin, companyId).then((row) => statusFrom(row));
+async function publicStatus(admin: Admin, companyId: string) {
+  const row = await rowOf(admin, companyId);
+  // Show the name of the selected company as the invoicing program has it now, not a stale stored name.
+  if (row && row.moloni_company_id && row.access_token && row.refresh_token) {
+    const ready = await requireToken(admin, companyId);
+    if (!("error" in ready)) await refreshCompanyName(admin, companyId, ready.token, row);
+  }
+  return statusFrom(row);
 }
 
 // The credit-note series and the series the program accepted for credit notes are kept inside payment_map under
@@ -291,12 +297,16 @@ async function save(admin: Admin, companyId: string, body: Record<string, unknow
   if (creditSeries) payments[NC_KEY] = creditSeries;
   const accepted = sameCompany ? reserved(row.payment_map, NC_OK_KEY) : "";
   if (accepted) payments[NC_OK_KEY] = accepted;
-  // Never blank the company name: it is what marks a demo/test company (its numbers get a «Teste» prefix).
-  let companyName = String(body.moloni_company_name ?? "").trim() || (sameCompany ? String(row.moloni_company_name ?? "") : "");
-  if (!companyName && nextCompany) {
+  // The company name always comes from the invoicing program for the selected moloni_company_id, never from the
+  // browser (which may send a stale stored name) and never from the stored name of another company.
+  // It is what marks a demo/test company (its numbers get a «Teste» prefix), so it is never blanked when the
+  // program cannot be reached: then the stored name is kept, but only while the company stays the same.
+  let companyName = "";
+  if (nextCompany) {
     const ready = await requireToken(admin, companyId);
     companyName = "error" in ready ? "" : await companyNameOf(ready.token, nextCompany);
   }
+  if (!companyName && sameCompany) companyName = String(row.moloni_company_name ?? "").trim();
   await admin.from("moloni_connections").update({
     moloni_company_id: nextCompany,
     moloni_company_name: companyName,
@@ -318,14 +328,9 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   if ("error" in ready) return ready;
   const row = ready.data;
   if (!row.moloni_company_id || !row.tax_id) return { error: "Escolhe a empresa, o IVA e as séries em Integrações." };
-  if (!String(row.moloni_company_name ?? "").trim()) {
-    // Name missing (older save): read it from the program so a demo company is still recognised.
-    const name = await companyNameOf(ready.token, String(row.moloni_company_id));
-    if (name) {
-      row.moloni_company_name = name;
-      await admin.from("moloni_connections").update({ moloni_company_name: name }).eq("company_id", companyId);
-    }
-  }
+  // Always read the name of the selected company from the program: a stale stored name (e.g. «Empresa Demonstração»
+  // left from an earlier choice) must not mark a real company as a demo account, or the reverse.
+  await refreshCompanyName(admin, companyId, ready.token, row, true);
   const kind = String(body.kind ?? "fatura");
   const documentSet = kind === "orcamento" ? row.series_orcamento : row.issue_as === "fatura_recibo" ? row.series_fatura_recibo : row.series_fatura;
   if (!documentSet) return { error: "Falta a série deste documento em Integrações." };
@@ -610,10 +615,8 @@ async function creditNote(admin: Admin, companyId: string, body: Record<string, 
   const row = ready.data;
   const companyKey = String(row.moloni_company_id ?? "");
   if (!companyKey) return { error: "Escolhe a empresa em Integrações." };
-  if (!String(row.moloni_company_name ?? "").trim()) {
-    const name = await companyNameOf(ready.token, companyKey);
-    if (name) row.moloni_company_name = name;
-  }
+  // Same as issue: the demo check uses the program's current name for the selected company.
+  await refreshCompanyName(admin, companyId, ready.token, row, true);
   const started = Date.now();
   const step = (label: string) => console.log("[nc] step", label, `${Date.now() - started}ms`);
   const dryRun = body.dry_run === true;
@@ -874,6 +877,20 @@ function expectedTotals(lines: Array<Record<string, number | string>>) {
   const roundedBase = r2(base);
   const roundedVat = r2(vat);
   return { base: roundedBase, vat: roundedVat, total: r2(roundedBase + roundedVat) };
+}
+
+/**
+ * Put the invoicing program's current name of the selected company on the row (in memory). With persist, a stored
+ * name that differs is corrected too. If the program cannot be read, the stored name stays as it is.
+ */
+async function refreshCompanyName(admin: Admin, companyId: string, token: string, row: Record<string, unknown>, persist = false) {
+  const id = String(row.moloni_company_id ?? "");
+  if (!id) return;
+  const name = await companyNameOf(token, id);
+  if (!name) return;
+  const stored = String(row.moloni_company_name ?? "");
+  row.moloni_company_name = name;
+  if (persist && stored !== name) await admin.from("moloni_connections").update({ moloni_company_name: name }).eq("company_id", companyId);
 }
 
 async function companyNameOf(token: string, moloniCompanyId: string) {

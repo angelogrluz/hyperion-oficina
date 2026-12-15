@@ -139,7 +139,8 @@ export function IntegrationsPanel() {
             setPending(true);
             void moloniSave(companyId, {
               moloni_company_id: company,
-              moloni_company_name: companyName,
+              // The name of the selected company from the live list; the server also resolves it from the program.
+              moloni_company_name: companies.find((item) => item.id === company)?.name ?? companyName,
               series_fatura: seriesFatura,
               series_fatura_recibo: seriesFaturaRecibo,
               series_orcamento: seriesOrcamento,
