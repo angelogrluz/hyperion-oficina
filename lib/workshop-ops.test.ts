@@ -128,3 +128,67 @@ test("«Terminar» on an obra sends it to «Aguarda verificação»; an internal
   assert.equal(waitingOf("a"), "");
   assert.deepEqual(readAssignments().map((item) => item.orderId), ["a"]);
 });
+
+test("serviços internos: o relógio conta só o dia de hoje (desde a meia-noite de Lisboa), sem alterar os registos", async () => {
+  const { personMs } = await import("./workshop-ops");
+  const H = 3_600_000;
+  // Winter time (UTC+0): now = 15 Dec 2026 10:00 Lisbon.
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  const logs = [
+    // two days ago: 2 h
+    { id: "a", userId: "t1", kind: "interno" as const, targetId: "srv", startedAt: "2026-12-13T09:00:00Z", endedAt: "2026-12-13T11:00:00Z" },
+    // yesterday: 1 h, latest row carries the previous days
+    { id: "b", userId: "t1", kind: "interno" as const, targetId: "srv", startedAt: "2026-12-14T14:00:00Z", endedAt: "2026-12-14T15:00:00Z", carriedMs: 2 * H },
+    // today: 30 min
+    { id: "c", userId: "t1", kind: "interno" as const, targetId: "srv", startedAt: "2026-12-15T08:00:00Z", endedAt: "2026-12-15T08:30:00Z", carriedMs: 3 * H },
+    // another technician and another service today do not count
+    { id: "d", userId: "t2", kind: "interno" as const, targetId: "srv", startedAt: "2026-12-15T08:00:00Z", endedAt: "2026-12-15T09:00:00Z" },
+    { id: "e", userId: "t1", kind: "interno" as const, targetId: "outro", startedAt: "2026-12-15T08:00:00Z", endedAt: "2026-12-15T09:00:00Z" },
+  ];
+  writeLogs(logs);
+  const before = JSON.stringify(readLogs());
+  assert.equal(personMs("t1", "interno", "srv", now), 0.5 * H);
+  assert.equal(JSON.stringify(readLogs()), before);
+  // nothing today: 00:00:00 even with time on previous days
+  assert.equal(personMs("t1", "interno", "srv", Date.parse("2026-12-16T09:00:00Z")), 0);
+});
+
+test("serviços internos: um registo a decorrer desde ontem conta só a parte depois da meia-noite; um que atravessa a meia-noite também", async () => {
+  const { personMs } = await import("./workshop-ops");
+  const H = 3_600_000;
+  const now = Date.parse("2026-12-15T01:30:00Z");
+  writeLogs([{ id: "r", userId: "t1", kind: "interno", targetId: "srv", startedAt: "2026-12-14T22:00:00Z", endedAt: null, carriedMs: 5 * H }]);
+  assert.equal(personMs("t1", "interno", "srv", now), 1.5 * H);
+  writeLogs([{ id: "r", userId: "t1", kind: "interno", targetId: "srv", startedAt: "2026-12-14T22:00:00Z", endedAt: "2026-12-15T00:45:00Z", carriedMs: 5 * H }]);
+  assert.equal(personMs("t1", "interno", "srv", now), 0.75 * H);
+});
+
+test("serviços internos: a meia-noite é a de Lisboa também na hora de verão (UTC+1)", async () => {
+  const { lisbonDayStart, personMs } = await import("./workshop-ops");
+  const H = 3_600_000;
+  assert.equal(new Date(lisbonDayStart(Date.parse("2026-07-15T10:00:00Z"))).toISOString(), "2026-07-14T23:00:00.000Z");
+  assert.equal(new Date(lisbonDayStart(Date.parse("2026-12-15T10:00:00Z"))).toISOString(), "2026-12-15T00:00:00.000Z");
+  // 00:30 Lisbon on 15 Jul = 14 Jul 23:30 UTC: counts as today
+  const now = Date.parse("2026-07-15T08:00:00Z");
+  writeLogs([
+    { id: "s1", userId: "t1", kind: "interno", targetId: "srv", startedAt: "2026-07-14T22:30:00Z", endedAt: "2026-07-14T22:50:00Z" }, // 23:30–23:50 Lisbon, yesterday
+    { id: "s2", userId: "t1", kind: "interno", targetId: "srv", startedAt: "2026-07-14T23:30:00Z", endedAt: "2026-07-14T23:50:00Z" }, // 00:30–00:50 Lisbon, today
+  ]);
+  assert.equal(personMs("t1", "interno", "srv", now), 20 * 60_000);
+  // DST change days: 29 Mar 2026 (clocks forward) and 25 Oct 2026 (clocks back)
+  assert.equal(new Date(lisbonDayStart(Date.parse("2026-03-29T12:00:00Z"))).toISOString(), "2026-03-29T00:00:00.000Z"); // 00:00 ainda em hora de inverno
+  assert.equal(new Date(lisbonDayStart(Date.parse("2026-10-25T12:00:00Z"))).toISOString(), "2026-10-24T23:00:00.000Z"); // 00:00 ainda em hora de verão
+  assert.equal(new Date(lisbonDayStart(Date.parse("2026-10-25T23:30:00Z"))).toISOString(), "2026-10-24T23:00:00.000Z"); // 23:30 de 25 out, já em hora de inverno
+  assert.equal(H > 0, true);
+});
+
+test("obras: o relógio da pessoa continua a somar os dias anteriores", async () => {
+  const { personMs } = await import("./workshop-ops");
+  const H = 3_600_000;
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  writeLogs([
+    { id: "o1", userId: "t1", kind: "obra", targetId: "obra", startedAt: "2026-12-13T09:00:00Z", endedAt: "2026-12-13T11:00:00Z" },
+    { id: "o2", userId: "t1", kind: "obra", targetId: "obra", startedAt: "2026-12-15T09:00:00Z", endedAt: null, carriedMs: 2 * H },
+  ]);
+  assert.equal(personMs("t1", "obra", "obra", now), 3 * H);
+});

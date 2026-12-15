@@ -241,7 +241,48 @@ export function formatClock(ms: number) {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 }
 
+const lisbonClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Lisbon", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+function lisbonParts(ms: number) {
+  const parts: Record<string, number> = {};
+  for (const part of lisbonClock.formatToParts(new Date(ms))) if (part.type !== "literal") parts[part.type] = Number(part.value);
+  return parts;
+}
+
+/** Start of the calendar day of `now` in Europe/Lisbon (midnight Lisbon time), as epoch ms. Follows winter/summer time. */
+export function lisbonDayStart(now = Date.now()) {
+  const p = lisbonParts(now);
+  const wall = Date.UTC(p.year, p.month - 1, p.day);
+  // Offset of Lisbon from UTC around that day; midnight itself is never a clock change (changes happen at 01:00 UTC).
+  const offsetAt = (ms: number) => {
+    const q = lisbonParts(ms);
+    return Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute, q.second) - ms;
+  };
+  // The offset at midnight can differ from later in the day on clock-change days, so settle it at the candidate itself.
+  let start = wall - offsetAt(wall);
+  start = wall - offsetAt(start);
+  return start;
+}
+
+/**
+ * Time a technician spent on an internal service today (since midnight Europe/Lisbon), from the logs themselves.
+ * Logs are never changed: earlier days simply do not count, and a log that crosses midnight counts only the part after it.
+ * `carriedMs` is ignored because it includes earlier days.
+ */
+export function internalTodayMs(userId: string, targetId: string, now = Date.now(), logs = readLogs()) {
+  const dayStart = lisbonDayStart(now);
+  return logs
+    .filter((item) => item.userId === userId && item.kind === "interno" && item.targetId === targetId)
+    .reduce((sum, item) => {
+      const start = Math.max(new Date(item.startedAt).getTime(), dayStart);
+      const end = Math.min(item.endedAt ? new Date(item.endedAt).getTime() : now, now);
+      return sum + Math.max(0, end - start);
+    }, 0);
+}
+
 export function personMs(userId: string, kind: "obra" | "interno", targetId: string, now = Date.now()) {
+  // Internal services reset every day; obras keep accumulating across days.
+  if (kind === "interno") return internalTodayMs(userId, targetId, now);
   const mine = readLogs().filter((item) => item.userId === userId && item.kind === kind && item.targetId === targetId);
   const latest = mine.reduce<WorkLog | null>((best, item) => (!best || item.startedAt > best.startedAt ? item : best), null);
   if (latest && typeof latest.carriedMs === "number") {
