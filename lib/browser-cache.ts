@@ -1,4 +1,5 @@
 import type { StockLink } from "@/lib/stock-entry";
+import { DRAFT_SYMPTOMS_ID, moveDraftSymptoms, startNewSheetSymptoms } from "@/lib/symptom-drafts";
 
 const CLIENTS = "hyperion-oficina-clients";
 const STOCK = "hyperion-oficina-stock";
@@ -33,9 +34,8 @@ export function readSymptoms(documentId: string) {
   return symptomMap()[documentId] ?? noSymptoms;
 }
 
-export function writeSymptoms(documentId: string, items: SymptomItem[]) {
+function commitSymptomMap(next: Record<string, SymptomItem[]>) {
   if (typeof localStorage === "undefined") return;
-  const next = { ...symptomMap(), [documentId]: items };
   const raw = JSON.stringify(next);
   localStorage.setItem(SYMPTOMS, raw);
   symptomRaw = raw;
@@ -44,11 +44,37 @@ export function writeSymptoms(documentId: string, items: SymptomItem[]) {
   void import("@/browser/src/cloud").then((cloud) => cloud.afterLocalWrite());
 }
 
+export function writeSymptoms(documentId: string, items: SymptomItem[]) {
+  commitSymptomMap({ ...symptomMap(), [documentId]: items });
+}
+
+/** The obra was just created: the requirements typed on the unsaved sheet now belong to its id (one write). */
 export function moveSymptoms(from: string, to: string) {
-  const items = readSymptoms(from);
-  if (!items.length || from === to) return;
-  writeSymptoms(to, items);
-  writeSymptoms(from, []);
+  if (from !== DRAFT_SYMPTOMS_ID) {
+    const items = readSymptoms(from);
+    if (!items.length || from === to) return;
+    commitSymptomMap({ ...symptomMap(), [to]: items, [from]: [] });
+    return;
+  }
+  const map = symptomMap();
+  const next = moveDraftSymptoms(map, to);
+  if (next !== map) commitSymptomMap(next);
+}
+
+/**
+ * Opening a new obra / orçamento: it always starts with empty requirements.
+ * Quiet on purpose (no listeners): it runs while the new sheet is being created, before anything is drawn.
+ */
+export function startNewSheetRequirements() {
+  if (typeof localStorage === "undefined") return;
+  const map = symptomMap();
+  const next = startNewSheetSymptoms(map);
+  if (next === map) return;
+  const raw = JSON.stringify(next);
+  localStorage.setItem(SYMPTOMS, raw);
+  symptomRaw = raw;
+  symptomCache = next;
+  void import("@/browser/src/cloud").then((cloud) => cloud.afterLocalWrite());
 }
 
 export function subscribeSymptoms(listener: () => void) {

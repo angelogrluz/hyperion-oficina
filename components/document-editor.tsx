@@ -9,7 +9,8 @@ import { consumerLimitError } from "@/lib/consumidor";
 import { lookupPlate } from "@/app/actions/plates";
 import { commitStockEntry, removeStockEntry } from "@/app/actions/purchases";
 import { ensureConsumidorFinal, saveClient, saveSupplier, saveVehicle } from "@/app/actions/records";
-import { moveSymptoms, writeStockLink, type CachedClient } from "@/lib/browser-cache";
+import { moveSymptoms, startNewSheetRequirements, writeStockLink, type CachedClient } from "@/lib/browser-cache";
+import { DRAFT_SYMPTOMS_ID } from "@/lib/symptom-drafts";
 import { controlClass, Field, Select } from "@/components/field";
 import { FolhaView } from "@/components/folha-view";
 import { ClientPicker } from "@/components/client-picker";
@@ -274,6 +275,12 @@ export function DocumentEditor({
   // A leftover local draft identical to what is saved is not «unsaved»: ignore (and drop) it.
   // A new obra («Nova ordem») always starts empty: leftover «nova» drafts are dropped, never restored
   // (otherwise a just-saved obra would reappear and its stock could be taken twice).
+  // The same for the client requirements typed on an earlier sheet that was never created: a new obra starts with none.
+  // Once, when the sheet opens (the initializer below runs on every render, this one does not).
+  useState(() => {
+    if (!documentId) startNewSheetRequirements();
+    return true;
+  });
   const draft = useRef((() => {
     if (!documentId) {
       discardNewSheetDraft();
@@ -671,8 +678,10 @@ export function DocumentEditor({
     if (!options?.silent) {
       toast.success(options?.approval ? APPROVAL_LABEL[options.approval] : mode === "order" ? "Ordem guardada." : "Orçamento guardado.");
     }
+    // The obra was just created: the requirements typed on its sheet now belong to it, whatever comes next
+    // (before, this only happened when the page changed, so a save that stayed on the sheet left them in the draft).
+    if (!documentId && mode === "order") moveSymptoms(DRAFT_SYMPTOMS_ID, savedId);
     if (!documentId && options?.navigate !== false) {
-      if (mode === "order") moveSymptoms("rascunho", savedId);
       clearSheetDraft("nova");
       router.push(mode === "order" ? `/ordens/${savedId}` : `/orcamentos/${savedId}`);
     }

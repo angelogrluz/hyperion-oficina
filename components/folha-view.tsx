@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApprovalBadge } from "@/components/approval-badge";
 import { APPROVAL_LABEL, type Approval } from "@/lib/approval";
 import { readSymptoms, subscribeSymptoms, writeSymptoms, type SymptomItem } from "@/lib/browser-cache";
+import { DRAFT_SYMPTOMS_ID } from "@/lib/symptom-drafts";
 import { LINE_KINDS, lineKindLabel } from "@/lib/line-kinds";
 import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, priceFromMargin, round2, roundPrice } from "@/lib/domain";
 import { formatEUR } from "@/lib/format";
@@ -656,7 +657,7 @@ export function FolhaView({
       onFlush?.();
     }}>
       <div className="min-w-0 bg-white text-[var(--charcoal)]">
-        <SymptomList documentId={documentId || "rascunho"} />
+        <SymptomList documentId={documentId || DRAFT_SYMPTOMS_ID} />
         <div className="mt-2 flex flex-wrap items-end gap-1 border-b border-[#eaeaf2] px-2 py-1">
           <label className="min-w-48 flex-1 text-[18px]">
             Observações do cliente

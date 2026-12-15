@@ -3,6 +3,7 @@ import { blankCompany } from "@/lib/company-settings";
 import { CLOUD_OWNER_KEY, CLOUD_SESSION_FLAG, DEVICE_STASH_KEY } from "@/lib/cloud-session";
 import { billingLabel } from "@/lib/moloni/service";
 import { deepEqual, mergeSettings } from "@/lib/settings-merge";
+import { keepLocalDraftSymptoms } from "@/lib/symptom-drafts";
 import type { StockLink } from "@/lib/stock-entry";
 
 const env = (import.meta.env ?? {}) as ImportMetaEnv & { VITE_SUPABASE_URL?: string; VITE_SUPABASE_ANON_KEY?: string };
@@ -309,7 +310,8 @@ export function collectSettings() {
     assignments: readJson(SETTING_KEYS.assignments) ?? [],
     workLogs: readJson(SETTING_KEYS.workLogs) ?? [],
     punches: readJson(SETTING_KEYS.punches) ?? [],
-    symptoms: readJson(SETTING_KEYS.symptoms) ?? {},
+    // The unsaved-sheet entry stays on this device: it is not a real obra's list.
+    symptoms: keepLocalDraftSymptoms(readJson(SETTING_KEYS.symptoms) ?? {}, null),
   };
 }
 
@@ -336,7 +338,7 @@ function blobFromRow(row: Record<string, unknown>): SettingsBlob {
     assignments: pick(row.assignments, []),
     workLogs: pick(row.work_logs, []),
     punches: pick(row.punches, []),
-    symptoms: pick(row.symptoms, {}),
+    symptoms: keepLocalDraftSymptoms(pick(row.symptoms, {}), null),
   } as SettingsBlob;
 }
 
@@ -355,7 +357,8 @@ function applyBlob(blob: SettingsBlob) {
     writeRaw(SETTING_KEYS.assignments, blob.assignments);
     writeRaw(SETTING_KEYS.workLogs, blob.workLogs);
     writeRaw(SETTING_KEYS.punches, blob.punches);
-    writeRaw(SETTING_KEYS.symptoms, blob.symptoms);
+    // Keep this device's own unsaved-sheet entry: the server never carries one.
+    writeRaw(SETTING_KEYS.symptoms, keepLocalDraftSymptoms(blob.symptoms, readJson(SETTING_KEYS.symptoms)));
   } finally {
     applyingRemote = false;
   }
