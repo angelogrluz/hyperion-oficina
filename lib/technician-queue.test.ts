@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isOpenForTechnician, technicianQueue } from "./technician-queue";
+import { estimatedHours, isOpenForTechnician, technicianQueue } from "./technician-queue";
 import type { Assignment } from "./workshop-ops";
 
 // Fictional data only.
@@ -64,4 +64,18 @@ test("an obra the technician is clocked in on stays in the list even when its st
   assert.deepEqual(technicianQueue(assignments, tec, orders, "o-curso").map((item) => item.orderId), ["o-aberta", "o-curso"]);
   // faturada obras without a running clock stay hidden
   assert.ok(!technicianQueue(assignments, tec, orders, "o-fechada").some((item) => ["o-externa", "o-historico", "o-normal"].includes(item.orderId)));
+});
+
+test("«tempo estipulado» counts labour and workshop service lines, not parts or external services", () => {
+  const lines = [
+    { orderId: "bmw", kind: "servico", quantity: 1 },
+    { orderId: "bmw", kind: "peca", quantity: 5 },
+    { orderId: "mix", kind: "mao_de_obra", quantity: "2" },
+    { orderId: "mix", kind: "servico", quantity: 1.5 },
+    { orderId: "mix", kind: "servico_externo", quantity: 3 },
+    { orderId: "parts", kind: "peca", quantity: 2 },
+  ];
+  assert.equal(estimatedHours(lines, "bmw"), 1);
+  assert.equal(estimatedHours(lines, "mix"), 3.5);
+  assert.equal(estimatedHours(lines, "parts"), null);
 });

@@ -282,3 +282,54 @@ aside.no-print .bg-\[var\(--glow-deep\)\] { border-radius: 12px; margin: 3px; }
   .op-nova-obra { right: 27px; bottom: 79px; }
 }
 @media print { .op-nova-obra { display: none !important; } }
+
+/* =====================================================================
+   PREVIEW «obras em quadrados» v2 (local only, not committed, not deployed): compact squares, plain plate text.
+   ===================================================================== */
+.oq-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.oq-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px 5px;
+  border-radius: 10px;
+  background: var(--op-surface, #fff);
+  box-shadow: 0 0 0 1px var(--op-outline, #e1e2e5);
+  border-top: 4px solid var(--tone);
+  cursor: pointer;
+}
+.oq-card:hover { box-shadow: 0 0 0 2px var(--tone); }
+.oq-plate-row { display: flex; justify-content: center; }
+.oq-plate-text {
+  position: relative;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: var(--glow-deep, #1e5a8a);
+  text-align: center;
+}
+[data-theme="dark"] .oq-plate-text { color: #8fc2ee; }
+.oq-plate-text::after { content: ""; position: absolute; inset: -5px -8px; }
+.oq-plate-empty { font-size: 16px; font-weight: 600; color: var(--op-steel, #5b6772); }
+.oq-vehicle { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: 6px; font-size: 15px; line-height: 1.2; color: var(--op-ink, #1a232c); }
+.oq-brand { font-weight: 700; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.oq-model { margin-left: auto; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.oq-muted { font-weight: 400; color: var(--op-steel, #5b6772); }
+.oq-client { margin: 0; font-size: 15px; line-height: 1.2; color: var(--text, #1a232c); overflow-wrap: anywhere; }
+.oq-value { margin: auto 0 0; padding-top: 1px; text-align: right; font-size: 17px; font-weight: 700; color: var(--glow-deep, #1e5a8a); }
+.oq-vat { font-size: 12px; font-weight: 600; color: var(--op-steel, #5b6772); }
+[data-theme="dark"] .oq-value { color: #8fc2ee; }
+/* Room under the board so the pinned «Nova obra» never covers a card's value. */
+.oq-board { padding-bottom: 96px; }
+

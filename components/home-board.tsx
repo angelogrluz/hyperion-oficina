@@ -14,6 +14,8 @@ export type HomeRow = {
   model: string;
   client: string;
   total: number;
+  /** Preview «obras em quadrados»: matrícula shown at the top of the card. */
+  plate?: string;
 };
 
 function SectionIcon({ section }: { section: BoardSection<HomeRow> }) {
@@ -35,6 +37,23 @@ function toneOf(section: BoardSection<HomeRow>) {
   return "tecnico-espera";
 }
 
+function ObraSquare({ row }: { row: HomeRow }) {
+  const router = useRouter();
+  return (
+    <li data-testid="quadrado-obra" className="oq-card" onClick={() => router.push(row.href)}>
+      <div className="oq-plate-row">
+        <Link href={row.href} className={`oq-plate-text${row.plate ? "" : " oq-plate-empty"}`} onClick={(event) => event.stopPropagation()}>{row.plate || "Sem matrícula"}</Link>
+      </div>
+      <div className="oq-vehicle">
+        <span className="oq-brand">{row.brand || <span className="oq-muted">sem viatura</span>}</span>
+        <span className="oq-model">{row.model}</span>
+      </div>
+      <p className="oq-client">{row.client || "Consumidor final"}</p>
+      <p className="oq-value tabular-nums">{formatEUR(row.total)}<span className="oq-vat"> c/IVA</span></p>
+    </li>
+  );
+}
+
 /**
  * Open obras grouped by technician and waiting state: marca, modelo, cliente and valor.
  * Each section is a tinted chip (icon, name, count, total) above one rounded block of rows with hairline separators.
@@ -47,13 +66,7 @@ export function HomeBoard({ sections }: { sections: Array<BoardSection<HomeRow>>
   const shown = visibleSections(sections);
   if (shown.length === 0) return <p className="op-empty" data-testid="quadro-obras">Nenhuma obra em curso.</p>;
   return (
-    <div className="op-board2 op-table-scale" data-testid="quadro-obras">
-      <div className="op-cols" aria-hidden>
-        <span>Marca</span>
-        <span>Modelo</span>
-        <span>Cliente</span>
-        <span className="op-num">Valor</span>
-      </div>
+    <div className="op-board2 oq-board" data-testid="quadro-obras">
       {shown.map((section) => {
         const sum = section.rows.reduce((total, row) => total + row.total, 0);
         return (
@@ -66,19 +79,8 @@ export function HomeBoard({ sections }: { sections: Array<BoardSection<HomeRow>>
               </span>
               <span className="op-sec-total tabular-nums">{formatEUR(sum)}</span>
             </header>
-            <ul className="op-rows">
-              {section.rows.map((row) => (
-                <li key={row.id} data-testid="linha-obra" className="op-pill" onClick={() => router.push(row.href)}>
-                  <span className="op-brand">
-                    <Link href={row.href} className="op-row-link" onClick={(event) => event.stopPropagation()}>
-                      {row.brand || <span className="font-normal text-[var(--steel)]">sem viatura</span>}
-                    </Link>
-                  </span>
-                  <span>{row.model}</span>
-                  <span>{row.client || "Consumidor final"}</span>
-                  <span className="op-num op-value tabular-nums">{formatEUR(row.total)}</span>
-                </li>
-              ))}
+            <ul className="oq-grid">
+              {section.rows.map((row) => <ObraSquare key={row.id} row={row} />)}
             </ul>
           </section>
         );

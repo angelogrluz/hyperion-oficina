@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
 import { readSession } from "@/browser/src/shims/auth";
 import { readCloudUser } from "@/browser/src/cloud";
+import { readCompanySettings, subscribeCompanySettings } from "@/lib/company-settings";
 
 export function MarkIcon({ className = "h-9 w-9", onDark = false }: { className?: string; onDark?: boolean }) {
   return (
@@ -27,9 +28,19 @@ export function ProductMark({ light = false, wordmark = true, className = "" }: 
   );
 }
 
-export function ProductBackButton({ light = false, onBeforeBack }: { light?: boolean; onBeforeBack?: () => boolean }) {
+/**
+ * The workshop logo uploaded in Definições (logoMode «custom»), or "" when none is uploaded.
+ * Unlike companyLogoSrc it never falls back to the bundled logo: the Modo oficina header keeps «OficinaPlan» then.
+ */
+export function uploadedCompanyLogo(settings = readCompanySettings()) {
+  return settings.logoMode === "custom" && settings.logoDataUrl ? settings.logoDataUrl : "";
+}
+
+export function ProductBackButton({ light = false, onBeforeBack, workshopLogo = false }: { light?: boolean; onBeforeBack?: () => boolean; workshopLogo?: boolean }) {
   const router = useRouter();
   useEffect(() => { document.title = "OficinaPlan"; }, []);
+  const company = useSyncExternalStore(subscribeCompanySettings, readCompanySettings, readCompanySettings);
+  const logo = workshopLogo ? uploadedCompanyLogo(company) : "";
   return (
     <button
       type="button"
@@ -44,7 +55,7 @@ export function ProductBackButton({ light = false, onBeforeBack }: { light?: boo
         if (previous) router.push(previous);
       }}
     >
-      <ProductMark light={light} />
+      {logo ? <img src={logo} alt="Logótipo da oficina" data-testid="logotipo-oficina" className="block h-12 max-w-[200px] object-contain object-left sm:h-14" /> : <ProductMark light={light} />}
     </button>
   );
 }

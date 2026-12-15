@@ -26,6 +26,8 @@ import {
   workedMs,
 } from "@/lib/workshop-ops";
 import { technicianQueue } from "@/lib/technician-queue";
+import { markServiceDone } from "@/lib/service-done";
+import { visibleTechnicians } from "@/lib/attendance";
 
 export type OficinaOrder = {
   id: string;
@@ -40,7 +42,10 @@ export type OficinaOrder = {
 };
 
 export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[]; admin?: boolean }) {
-  const users = useSyncExternalStore(subscribeAccess, readUsers, readUsers).filter((user) => user.active && user.technician);
+  useSyncExternalStore(subscribeOps, readPunches, readPunches);
+  const allTechnicians = useSyncExternalStore(subscribeAccess, readUsers, readUsers).filter((user) => user.active && user.technician);
+  // Modo oficina (tablet): a technician who uses «Picar o ponto» is listed only while clocked in. The admin «Técnicos» page is unchanged.
+  const users = admin ? allTechnicians : visibleTechnicians(allTechnicians, readPunches());
   const services = useSyncExternalStore(subscribeOps, readServices, readServices).filter((service) => service.active);
   useSyncExternalStore(subscribeOps, readLogs, readLogs);
   useSyncExternalStore(subscribeOps, readAssignments, readAssignments);
@@ -51,6 +56,8 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   const [chat, setChat] = useState(false);
   // Obra whose «Avaria / Solução» the technician is asked for, right after «Terminar».
   const [caseFor, setCaseFor] = useState("");
+  const [confirmDone, setConfirmDone] = useState(false);
+  const [doneMsg, setDoneMsg] = useState("");
   const [touched, setTouched] = useState(Date.now());
   const [now, setNow] = useState(Date.now());
   const [ponto, setPonto] = useState("");
@@ -124,7 +131,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
         </div>
       )}
       <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="w-52">{admin ? <h1 className="text-[28px] font-semibold">Técnicos</h1> : <ProductBackButton onBeforeBack={() => { if (orderId) { setOrderId(""); setChat(false); setCaseFor(""); return true; } if (techId) { setTechId(""); setChat(false); setCaseFor(""); return true; } return Boolean(readSession()?.role === "mecanico"); }} />}</div>
+        <div className="w-52">{admin ? <h1 className="text-[28px] font-semibold">Técnicos</h1> : <ProductBackButton workshopLogo onBeforeBack={() => { if (orderId) { setOrderId(""); setChat(false); setCaseFor(""); return true; } if (techId) { setTechId(""); setChat(false); setCaseFor(""); return true; } return Boolean(readSession()?.role === "mecanico"); }} />}</div>
         <div className="flex items-center gap-2">
           {admin ? null : <ThemeToggle />}
           {tech ? <button type="button" data-testid="tecnico-atual" className="h-12 rounded-xl border border-[var(--line)] bg-[var(--mist)] px-4 text-[18px] font-semibold text-[var(--text)]" onClick={() => { setTechId(""); setOrderId(""); setChat(false); setCaseFor(""); }}>{tech.name}</button> : <h1 className="text-[28px] font-semibold">{admin ? "" : "Modo oficina"}</h1>}
@@ -150,6 +157,25 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
           <p data-testid="relogio-tecnico" className="text-[42px] font-semibold tabular-nums text-[var(--glow)]">{formatClock(personMs(tech.id, "obra", order.id, now))}</p>
           <p className="text-[15px] text-[var(--muted-text)]">Tempo acumulado. Se retomares a tarefa, continua daqui.</p>
           <TimerButtons userId={tech.id} kind="obra" targetId={order.id} running={running?.kind === "obra" && running.targetId === order.id} onFinished={() => setCaseFor(order.id)} />
+          {doneMsg ? <p data-testid="servico-terminado-ok" className="rounded-xl bg-[#e1f2e8] px-4 py-3 text-[18px] font-semibold text-[#1d7a45]">{doneMsg}</p> : null}
+          <button type="button" data-testid="servico-terminado" className="h-14 rounded-2xl border-2 border-[#1d7a45] bg-white text-[20px] font-semibold text-[#1d7a45]" onClick={() => { setConfirmDone(true); touch(); }}>Serviço terminado</button>
+          {confirmDone ? (
+            <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="servico-terminado-titulo">
+              <div data-testid="servico-terminado-confirmar" className="w-full max-w-lg rounded-2xl bg-white p-6 text-[var(--text)]">
+                <h2 id="servico-terminado-titulo" className="text-[26px] font-semibold">Serviço terminado?</h2>
+                <p className="mt-2 text-[19px]">A obra {order.number} passa para «Aguarda verificação» no Painel.{running?.kind === "obra" && running.targetId === order.id ? " O tempo a decorrer nesta obra é parado agora." : ""}</p>
+                <div className="mt-5 grid grid-cols-2 gap-3">
+                  <button type="button" data-testid="servico-terminado-cancelar" className="h-14 rounded-xl border text-[20px] font-semibold" onClick={() => { setConfirmDone(false); touch(); }}>Cancelar</button>
+                  <button type="button" data-testid="servico-terminado-sim" className="h-14 rounded-xl bg-[#1d7a45] text-[20px] font-semibold text-white" onClick={() => {
+                    const { stopped } = markServiceDone(tech.id, order.id);
+                    setConfirmDone(false);
+                    setDoneMsg(`Obra ${order.number} enviada para «Aguarda verificação».${stopped ? " Tempo parado." : ""}`);
+                    touch();
+                  }}>Sim, serviço terminado</button>
+                </div>
+              </div>
+            </div>
+          ) : null}
           {caseFor === order.id ? (
             <div data-testid="pedido-avaria" className="grid gap-2 rounded-2xl border-2 border-[var(--glow)] p-3">
               <p className="text-[22px] font-semibold">Obra terminada. Queres registar a avaria e a solução?</p>
@@ -306,6 +332,7 @@ export function TechnicianStatus({ orders }: { orders: OficinaOrder[] }) {
     return () => window.clearInterval(timer);
   }, []);
   useSyncExternalStore(subscribeOps, readLogs, readLogs);
+  useSyncExternalStore(subscribeOps, readPunches, readPunches);
   const techs = useSyncExternalStore(subscribeAccess, readUsers, readUsers).filter((user) => user.active && user.technician);
   const services = readServices();
   return (

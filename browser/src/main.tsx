@@ -8,6 +8,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { HomeBoard, type HomeRow } from "@/components/home-board";
 import { buildBoard } from "@/lib/home-board";
+import { estimatedHours } from "@/lib/technician-queue";
 import { readAssignments, subscribeOps } from "@/lib/workshop-ops";
 import { LoginForm } from "@/components/login-form";
 import { CloudLogin } from "@/components/cloud-login";
@@ -216,6 +217,7 @@ function Home() {
         model: vehicle?.model ?? "",
         client: client?.name ?? "",
         total: orderTotal(snap.lines.filter((line) => line.orderId === order.id)),
+        plate: vehicle?.plate ?? "",
       };
     });
   const sections = buildBoard(rows, assignments, technicians);
@@ -1135,10 +1137,7 @@ function ordersForOficina(snap: NonNullable<ReturnType<typeof useSnap>>): Oficin
       vehicle: [vehicle?.brand, vehicle?.model].filter(Boolean).join(" "),
       clientName: client?.name ?? "",
       tasks: snap.lines.filter((line) => line.orderId === order.id && line.kind === "mao_de_obra").map((line) => line.description),
-      serviceHours: (() => {
-        const hours = snap.lines.filter((line) => line.orderId === order.id && line.kind === "mao_de_obra").reduce((sum, line) => sum + line.quantity, 0);
-        return hours > 0 ? hours : null;
-      })(),
+      serviceHours: estimatedHours(snap.lines, order.id),
       status: order.status,
       invoiceNumber: order.invoiceNumber ?? null,
     };

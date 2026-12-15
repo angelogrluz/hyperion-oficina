@@ -35,3 +35,14 @@ export function technicianQueue<T extends { id: string; status: string; invoiceN
   return listed;
 }
 
+
+/**
+ * «Tempo estipulado» of an obra, in hours: the labour lines plus the workshop service lines («Serviço»), which are work
+ * time too (migrated obras often carry their labour as «Serviço»). External services are not workshop time.
+ */
+export function estimatedHours(lines: Array<{ orderId?: string | null; kind: string; quantity: number | string }>, orderId: string): number | null {
+  const hours = lines
+    .filter((line) => line.orderId === orderId && (line.kind === "mao_de_obra" || line.kind === "servico"))
+    .reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
+  return hours > 0 ? hours : null;
+}
