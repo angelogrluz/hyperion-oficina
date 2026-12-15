@@ -1,4 +1,5 @@
 import { toLineKind } from "@/lib/line-kinds";
+import { settleInvoice } from "@/lib/settle-invoice";
 import { openDB, type IDBPDatabase } from "idb";
 import {
   defaultMargin,
@@ -1842,9 +1843,8 @@ export async function markOrderPaidRecord(orderId: string) {
   try {
     await update((snap) => {
       const order = snap.orders.find((item) => item.id === orderId);
-      if (!order || !order.invoiceNumber) throw new Error("Só podes registar o pagamento de uma obra faturada.");
-      order.paidAt = new Date().toISOString();
-      order.updatedAt = stamp();
+      if (!order) throw new Error("Só podes registar o pagamento de uma obra faturada.");
+      if (settleInvoice(order, new Date().toISOString())) order.updatedAt = stamp();
     });
   } catch (error) {
     return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível registar o pagamento." };

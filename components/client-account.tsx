@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { lineAmounts, round2 } from "@/lib/domain";
 import { formatEUR, formatMediumDate } from "@/lib/format";
 import { workshopPath } from "@/lib/workshop-slug";
-import { netInvoiceTotal } from "@/lib/credit-notes";
+import { invoiceOwed } from "@/lib/settle-invoice";
 
 type Invoice = {
   id: string;
@@ -18,7 +19,7 @@ type Invoice = {
 };
 
 function owed(invoice: Invoice) {
-  return invoice.paid ? 0 : netInvoiceTotal(invoice.total, invoice.creditNotes ?? []);
+  return invoiceOwed(invoice);
 }
 
 function shareText(invoice: Invoice, kind: "fatura" | "recibo") {
@@ -26,8 +27,11 @@ function shareText(invoice: Invoice, kind: "fatura" | "recibo") {
   return `${title} ${invoice.number} de ${formatMediumDate(new Date(invoice.issuedAt))}, ${formatEUR(invoice.total)}.`;
 }
 
-export function ClientAccount({ client, invoices }: { client: { id: string; name: string; nif: string; phone: string; email: string }; invoices: Invoice[] }) {
+export function ClientAccount({ client, invoices, onSettle }: { client: { id: string; name: string; nif: string; phone: string; email: string }; invoices: Invoice[]; /** Present only for people allowed to register payments. */ onSettle?: (invoiceId: string) => Promise<{ ok: boolean; error?: string }> }) {
   const [openOnly, setOpenOnly] = useState(false);
+  const [settling, setSettling] = useState<Invoice | null>(null);
+  const [settlePending, setSettlePending] = useState(false);
+  const [settleError, setSettleError] = useState<string | null>(null);
   const rows = invoices.filter((invoice) => !openOnly || !invoice.paid);
   const due = round2(invoices.reduce((sum, invoice) => sum + owed(invoice), 0));
   return (
@@ -75,7 +79,8 @@ export function ClientAccount({ client, invoices }: { client: { id: string; name
                   <td className="px-3 py-2 text-right tabular-nums">{invoice.paid ? formatEUR(invoice.total) : "—"}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatEUR(owed(invoice))}</td>
                   <td className="px-3 py-2">
-                    <div className="flex flex-wrap gap-2 text-[14px]">
+                    <div className="flex flex-wrap items-center gap-2 text-[14px]">
+                      {!invoice.paid && onSettle ? <button type="button" data-testid="conta-liquidar" className="h-11 rounded-lg bg-[#1f9d55] px-5 text-[18px] font-semibold text-white hover:bg-[#188a48]" onClick={() => { setSettleError(null); setSettling(invoice); }}>Liquidar</button> : null}
                       <a className="rounded border border-[var(--glow)] px-2 py-1 text-[var(--glow)]" href={workshopPath(`/ordens/${invoice.id}/fatura?imprimir=1`)}>Imprimir fatura</a>
                       <a className="rounded border px-2 py-1" href={`mailto:${client.email}?subject=${encodeURIComponent(`Fatura ${invoice.number}`)}&body=${text}`}>E-mail</a>
                       <a className="rounded border px-2 py-1" href={`https://wa.me/${phone}?text=${text}`}>WhatsApp</a>
@@ -94,6 +99,37 @@ export function ClientAccount({ client, invoices }: { client: { id: string; name
           </tbody>
         </table>
       </section>
+      <Dialog open={settling !== null} onOpenChange={(open) => { if (!open && !settlePending) setSettling(null); }}>
+        <DialogContent className="sm:max-w-md" data-testid="dialogo-liquidar">
+          <DialogHeader>
+            <DialogTitle className="text-[24px]">Liquidar fatura {settling?.number}</DialogTitle>
+            <DialogDescription className="text-[18px] leading-snug text-[var(--ink)]">
+              Confirmas que o cliente pagou {settling ? formatEUR(owed(settling)) : ""}? A fatura fica como paga e o valor sai da conta corrente. Não é emitido nenhum documento.
+            </DialogDescription>
+          </DialogHeader>
+          {settleError ? <p data-testid="liquidar-erro" className="text-[18px] text-[#b42318]">{settleError}</p> : null}
+          <DialogFooter className="gap-3 sm:gap-3">
+            <button type="button" data-testid="liquidar-cancelar" className="h-12 rounded-lg border border-[var(--line)] bg-white px-6 text-[18px] font-medium" disabled={settlePending} onClick={() => setSettling(null)}>Cancelar</button>
+            <button
+              type="button"
+              data-testid="liquidar-confirmar"
+              className="h-12 rounded-lg bg-[#1f9d55] px-6 text-[18px] font-semibold text-white hover:bg-[#188a48] disabled:opacity-60"
+              disabled={settlePending}
+              onClick={() => {
+                if (!settling || !onSettle) return;
+                setSettlePending(true);
+                void onSettle(settling.id).then((result) => {
+                  setSettlePending(false);
+                  if (!result.ok) { setSettleError(result.error ?? "Não foi possível liquidar a fatura."); return; }
+                  setSettling(null);
+                });
+              }}
+            >
+              Sim, liquidar
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

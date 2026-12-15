@@ -3,7 +3,8 @@ import { Component, Fragment, StrictMode, useEffect, useMemo, useRef, useState, 
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams, type Location } from "react-router-dom";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
+import { markOrderPaid } from "@/app/actions/documents";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { HomeBoard, type HomeRow } from "@/components/home-board";
@@ -1123,7 +1124,12 @@ function ClientScreen() {
     plate: snap.vehicles.find((vehicle) => vehicle.id === order.vehicleId)?.plate ?? "",
     creditNotes: creditNotesFromLogs(snap.invoiceLogs, order.id).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` })),
   }));
-  return <ClientAccount client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email }} invoices={invoices} />;
+  return <ClientAccount client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email }} invoices={invoices} onSettle={can("faturacao.faturar") ? async (orderId) => {
+    const result = await markOrderPaid(orderId);
+    if (!result.ok) { toast.error(result.error); return result; }
+    toast.success("Fatura liquidada.");
+    return result;
+  } : undefined} />;
 }
 
 function ordersForOficina(snap: NonNullable<ReturnType<typeof useSnap>>): OficinaOrder[] {
