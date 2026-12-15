@@ -422,6 +422,18 @@ export async function markOrderPaid(orderId: string): Promise<Result> {
   return { ok: true };
 }
 
+/** «Liquidar» several invoices at once: the same mark-as-paid as markOrderPaid, all or none. Issues nothing. */
+export async function markOrdersPaid(orderIds: string[]): Promise<Result> {
+  await requireUser();
+  const ids = Array.from(new Set(orderIds));
+  if (ids.length === 0) return { ok: false, error: "Escolhe pelo menos uma fatura para liquidar." };
+  const orders = await prisma.repairOrder.findMany({ where: { id: { in: ids } } });
+  if (orders.length !== ids.length || orders.some((order: { invoiceNumber: string | null }) => !order.invoiceNumber)) return { ok: false, error: "Só podes registar o pagamento de uma obra faturada." };
+  await prisma.repairOrder.updateMany({ where: { id: { in: ids }, paidAt: null }, data: { paidAt: new Date() } });
+  refresh();
+  return { ok: true };
+}
+
 export async function restoreAfterFailedInvoice(orderId: string, previous: { status: string; dateOut: string | null }): Promise<void> {
   await prisma.order.updateMany({
     where: { id: orderId, invoiceNumber: null, NOT: { status: "faturada" } },

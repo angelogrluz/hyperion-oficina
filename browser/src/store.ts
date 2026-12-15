@@ -1,5 +1,5 @@
 import { toLineKind } from "@/lib/line-kinds";
-import { settleInvoice } from "@/lib/settle-invoice";
+import { settleInvoice, settleInvoices } from "@/lib/settle-invoice";
 import { openDB, type IDBPDatabase } from "idb";
 import {
   defaultMargin,
@@ -1855,6 +1855,22 @@ export async function markOrderPaidRecord(orderId: string) {
       const order = snap.orders.find((item) => item.id === orderId);
       if (!order) throw new Error("Só podes registar o pagamento de uma obra faturada.");
       if (settleInvoice(order, new Date().toISOString())) order.updatedAt = stamp();
+    });
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível registar o pagamento." };
+  }
+  return { ok: true as const };
+}
+
+/** «Liquidar» several invoices in one go: the same mark-as-paid as one invoice, saved together (all or none). */
+export async function markOrdersPaidRecord(orderIds: string[]) {
+  try {
+    await update((snap) => {
+      const settled = settleInvoices(snap.orders, orderIds, new Date().toISOString());
+      for (const id of settled) {
+        const order = snap.orders.find((item) => item.id === id);
+        if (order) order.updatedAt = stamp();
+      }
     });
   } catch (error) {
     return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível registar o pagamento." };

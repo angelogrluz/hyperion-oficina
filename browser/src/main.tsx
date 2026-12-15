@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams, type Location } from "react-router-dom";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Toaster, toast } from "sonner";
-import { markOrderPaid } from "@/app/actions/documents";
+import { markOrderPaid, markOrdersPaid } from "@/app/actions/documents";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { HomeBoard, type HomeRow } from "@/components/home-board";
@@ -1150,6 +1150,11 @@ function ClientScreen() {
     const result = await markOrderPaid(orderId);
     if (!result.ok) { toast.error(result.error); return result; }
     toast.success("Fatura liquidada.");
+    return result;
+  } : undefined} onSettleMany={can("faturacao.faturar") ? async (orderIds) => {
+    const result = await markOrdersPaid(orderIds);
+    if (!result.ok) { toast.error(result.error); return result; }
+    toast.success(orderIds.length === 1 ? "Fatura liquidada." : `${orderIds.length} faturas liquidadas.`);
     return result;
   } : undefined} />;
 }

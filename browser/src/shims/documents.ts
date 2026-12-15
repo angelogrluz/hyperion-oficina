@@ -1,4 +1,4 @@
-import { restoreOrderAfterFailedInvoice, issueInvoiceRecord, issueQuoteRecord, saveOrderRecord, saveQuoteRecord, convertQuoteRecord, markOrderPaidRecord, markOrderInvoicedExternalRecord } from "../store";
+import { restoreOrderAfterFailedInvoice, issueInvoiceRecord, issueQuoteRecord, saveOrderRecord, saveQuoteRecord, convertQuoteRecord, markOrderPaidRecord, markOrdersPaidRecord, markOrderInvoicedExternalRecord } from "../store";
 
 export async function saveOrder(id: string | null, payload: unknown) {
   return saveOrderRecord(id, payload as Parameters<typeof saveOrderRecord>[1]);
@@ -22,6 +22,10 @@ export async function issueInvoice(orderId: string, paymentMethod: string) {
 
 export async function markOrderPaid(orderId: string) {
   return markOrderPaidRecord(orderId);
+}
+
+export async function markOrdersPaid(orderIds: string[]) {
+  return markOrdersPaidRecord(orderIds);
 }
 
 export async function restoreAfterFailedInvoice(orderId: string, previous: { status: string; dateOut: string | null }) {
