@@ -9,6 +9,8 @@ import { pinMatches, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { readSession } from "@/browser/src/shims/auth";
 import { recordPath } from "@/lib/nav-history";
 import { runningTimeClass } from "@/lib/running-time";
+import { readSymptoms, subscribeSymptoms, writeSymptoms } from "@/lib/browser-cache";
+import { toggleSymptomDone } from "@/lib/symptom-checks";
 import {
   assignTechnician,
   finishWork,
@@ -154,6 +156,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
           <ul className="grid gap-2">
             {order.tasks.length ? order.tasks.map((task) => <li key={task} data-testid="tarefa" className="rounded-xl bg-[#f4f6f8] px-4 py-3 text-[20px]">{task}</li>) : <li className="text-[18px] text-[var(--steel)]">Sem tarefas de serviço nesta obra.</li>}
           </ul>
+          <TechnicianRequirements orderId={order.id} />
           <p data-testid="relogio-tecnico" className="text-[42px] font-semibold tabular-nums text-[var(--glow)]">{formatClock(personMs(tech.id, "obra", order.id, now))}</p>
           <p className="text-[15px] text-[var(--muted-text)]">Tempo acumulado. Se retomares a tarefa, continua daqui.</p>
           <TimerButtons userId={tech.id} kind="obra" targetId={order.id} running={running?.kind === "obra" && running.targetId === order.id} onFinished={() => setCaseFor(order.id)} />
@@ -314,6 +317,33 @@ function TechnicianTable({ users, orders, services, now }: { users: Array<{ id: 
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** «Sintomas/Requisitos do Cliente» of the obra, for the technician: large checkboxes, tick and untick only. Same `done` flag as the obra sheet. */
+function TechnicianRequirements({ orderId }: { orderId: string }) {
+  const items = useSyncExternalStore(subscribeSymptoms, () => readSymptoms(orderId), () => readSymptoms(""));
+  return (
+    <section data-testid="requisitos-tecnico" className="grid gap-2 rounded-2xl border border-[var(--line)] p-3">
+      <h3 className="text-[22px] font-semibold">Sintomas/Requisitos do Cliente</h3>
+      {items.length ? (
+        <ul className="grid gap-2">
+          {items.map((item) => (
+            <li key={item.id}>
+              <label data-testid="requisito-tecnico" className="flex min-h-14 cursor-pointer items-center gap-4 rounded-xl bg-[#f4f6f8] px-4 py-2">
+                <input
+                  type="checkbox"
+                  checked={item.done}
+                  onChange={() => writeSymptoms(orderId, toggleSymptomDone(readSymptoms(orderId), item.id))}
+                  className="size-9 shrink-0 accent-[#1f9d55]"
+                />
+                <span className={`text-[22px] leading-snug ${item.done ? "text-[var(--steel)] line-through" : ""}`}>{item.text}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : <p data-testid="requisitos-vazio" className="text-[20px] text-[var(--steel)]">Sem requisitos</p>}
+    </section>
   );
 }
 

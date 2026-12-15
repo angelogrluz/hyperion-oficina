@@ -53,8 +53,12 @@ export function moveSymptoms(from: string, to: string) {
 
 export function subscribeSymptoms(listener: () => void) {
   symptomListeners.add(listener);
+  // Requirements changed on another device arrive through the settings sync, which announces «oficinaplan-settings».
+  const onRemote = () => listener();
+  if (typeof window !== "undefined") window.addEventListener("oficinaplan-settings", onRemote);
   return () => {
     symptomListeners.delete(listener);
+    if (typeof window !== "undefined") window.removeEventListener("oficinaplan-settings", onRemote);
   };
 }
 
