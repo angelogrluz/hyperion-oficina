@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { readCloudUser } from "@/browser/src/cloud";
 import { moloniCatalog, moloniConnect, moloniDiagnose, moloniDisconnect, moloniSave, moloniStatus, type MoloniStatus } from "@/browser/src/moloni";
-import { SHEET_PAYMENTS } from "@/lib/moloni/service";
+import { PAID_PAYMENTS } from "@/lib/moloni/service";
 import { LookupCards } from "@/components/lookup-cards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -201,7 +201,8 @@ export function IntegrationsPanel() {
             </label>
             <div className="grid gap-2 sm:col-span-2">
               <p className="text-[15px] font-medium">Métodos de pagamento</p>
-              {SHEET_PAYMENTS.map((name) => (
+              <p className="text-[13px] text-[var(--muted-text)]">«Crédito» não precisa de método: a fatura fica por pagar.</p>
+              {PAID_PAYMENTS.map((name) => (
                 <label key={name} className="grid gap-1 text-[14px] sm:grid-cols-[160px_1fr] sm:items-center">{name}
                   <select className="h-10 rounded-lg border border-[var(--line)] bg-white px-2" value={payments[name] ?? ""} onChange={(event) => setPayments((current) => ({ ...current, [name]: event.target.value }))}>
                     <option value="">Escolher…</option>

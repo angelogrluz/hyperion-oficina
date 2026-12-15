@@ -332,12 +332,20 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   // left from an earlier choice) must not mark a real company as a demo account, or the reverse.
   await refreshCompanyName(admin, companyId, ready.token, row, true);
   const kind = String(body.kind ?? "fatura");
-  const documentSet = kind === "orcamento" ? row.series_orcamento : row.issue_as === "fatura_recibo" ? row.series_fatura_recibo : row.series_fatura;
+  // «Crédito»: the invoice is issued unpaid (the amount stays in the customer's conta corrente). It is always a plain
+  // fatura, never a fatura-recibo, and it registers no payment, so it needs no payment method mapping.
+  const creditSale = kind !== "orcamento" && String(body.payment_method ?? "") === "Crédito";
+  const documentSet = kind === "orcamento" ? row.series_orcamento : row.issue_as === "fatura_recibo" && !creditSale ? row.series_fatura_recibo : row.series_fatura;
   if (!documentSet) return { error: "Falta a série deste documento em Integrações." };
   const customer = (body.customer ?? {}) as Record<string, string>;
   const lines = Array.isArray(body.lines) ? body.lines as Array<Record<string, number | string>> : [];
   if (!lines.length) return { error: "O documento não tem linhas." };
   const nif = consumerNif(customer.nif, customer.name);
+  // «Crédito» only for a customer with «Crédito autorizado»: checked here too, so it cannot be issued by skipping the screen.
+  if (creditSale) {
+    const refusal = await creditRefusal(admin, companyId, body, nif);
+    if (refusal) return { error: refusal };
+  }
   // Final consumer without NIF: above the legal limit (1.000 € with IVA) the customer must be identified. No vehicle is needed.
   if (kind !== "orcamento" && nif === "999999990" && Number(body.total ?? 0) >= 1000) {
     const real = String(customer.name ?? "").trim() && !/consumidor final/i.test(String(customer.name ?? ""));
@@ -347,8 +355,8 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   }
   // All checks first: nothing is created in the invoicing program until every prerequisite is valid.
   const map = cleanPayments(row.payment_map);
-  const chosenMethod = kind !== "orcamento" ? (map[String(body.payment_method ?? "")] || "") : "";
-  if (kind !== "orcamento" && !chosenMethod) {
+  const chosenMethod = kind !== "orcamento" && !creditSale ? (map[String(body.payment_method ?? "")] || "") : "";
+  if (kind !== "orcamento" && !creditSale && !chosenMethod) {
     const label = String(body.payment_method ?? "") || "este modo de pagamento";
     return { error: `Falta escolher o método de pagamento para «${label}» em Definições › Integrações.` };
   }
@@ -414,7 +422,7 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
       params.set("payments[0][value]", String(body.total ?? 0));
     }
   }
-  const endpoint = kind === "orcamento" ? "estimates/insert" : row.issue_as === "fatura_recibo" && kind !== "orcamento" ? "invoiceReceipts/insert" : "invoices/insert";
+  const endpoint = kind === "orcamento" ? "estimates/insert" : row.issue_as === "fatura_recibo" && !creditSale ? "invoiceReceipts/insert" : "invoices/insert";
   // Idempotency: an earlier attempt may have created the document and then failed to save it here.
   // Look it up by our_reference (the obra number) before creating anything new.
   const reference = String(body.order_number ?? "").trim();
@@ -1195,6 +1203,32 @@ async function lookupPdf(admin: Admin, companyId: string, body: Record<string, u
   const url = await pdfLink(ready.token, moloniCompanyId, String(receipt.document_id)).catch(() => "");
   console.log("[pdf] receipt", receipt.document_id, receipt.number, Boolean(url));
   return url ? { found: true, reason: "ok", documentId: String(receipt.document_id), url, documentType: "RC" } : { found: false, reason: "no_pdf" };
+}
+
+// «Crédito autorizado» per customer lives in the synced settings the app writes: company_settings.symptoms holds a map
+// under this reserved key (client id → true). Off by default: a customer not in the map cannot be invoiced «a crédito».
+const CREDIT_CLIENTS_KEY = "__creditoAutorizado";
+const CREDIT_REFUSED = "Este cliente não tem crédito autorizado. Ativa «Crédito autorizado» na ficha do cliente ou escolhe outro modo de pagamento. Nada foi emitido.";
+
+async function creditRefusal(admin: Admin, companyId: string, body: Record<string, unknown>, nif: string): Promise<string | null> {
+  const clientId = String(body.client_id ?? "").trim();
+  // A final consumer (no NIF) never has credit: an unpaid invoice needs an identified customer.
+  if (!clientId || nif === "999999990") return CREDIT_REFUSED;
+  const { data: settings, error } = await admin.from("company_settings").select("symptoms").eq("company_id", companyId).maybeSingle();
+  if (error) return "Não foi possível confirmar o crédito do cliente. Tenta outra vez. Nada foi emitido.";
+  const symptoms = (settings?.symptoms ?? {}) as Record<string, unknown>;
+  const map = symptoms[CREDIT_CLIENTS_KEY];
+  if (!map || typeof map !== "object" || Array.isArray(map) || (map as Record<string, unknown>)[clientId] !== true) return CREDIT_REFUSED;
+  // The authorized record must be the customer on this invoice: same client on the server, same NIF, same obra.
+  const { data: client } = await admin.from("clients").select("nif").eq("company_id", companyId).eq("id", clientId).maybeSingle();
+  if (!client) return "A ficha deste cliente ainda não está gravada no servidor. Espera uns segundos e tenta outra vez. Nada foi emitido.";
+  if (consumerNif(String(client.nif ?? "")) !== nif) return "O NIF da fatura não corresponde à ficha do cliente com crédito autorizado. Nada foi emitido.";
+  const orderId = String(body.order_id ?? "").trim();
+  if (orderId) {
+    const { data: order } = await admin.from("orders").select("client_id").eq("company_id", companyId).eq("id", orderId).maybeSingle();
+    if (order?.client_id && String(order.client_id) !== clientId) return CREDIT_REFUSED;
+  }
+  return null;
 }
 
 function consumerNif(nif?: string, name?: string) {

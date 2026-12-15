@@ -13,6 +13,8 @@ type Invoice = {
   issuedAt: string;
   total: number;
   paid: boolean;
+  /** Issued with «Crédito»: unpaid on purpose, the amount stays here. */
+  onCredit?: boolean;
   plate: string;
   /** Credit notes issued on this invoice; they lower what is still owed. */
   creditNotes?: Array<{ id: string; number: string; total: number; href: string }>;
@@ -27,7 +29,47 @@ function shareText(invoice: Invoice, kind: "fatura" | "recibo") {
   return `${title} ${invoice.number} de ${formatMediumDate(new Date(invoice.issuedAt))}, ${formatEUR(invoice.total)}.`;
 }
 
-export function ClientAccount({ client, invoices, onSettle }: { client: { id: string; name: string; nif: string; phone: string; email: string }; invoices: Invoice[]; /** Present only for people allowed to register payments. */ onSettle?: (invoiceId: string) => Promise<{ ok: boolean; error?: string }> }) {
+/** «Crédito autorizado» on the client record. onChange is present only for people allowed to invoice. */
+type CreditControl = { authorized: boolean; available: boolean; onChange?: (on: boolean) => void };
+
+function CreditAuthorization({ credit }: { credit: CreditControl }) {
+  const on = credit.available && credit.authorized;
+  return (
+    <section data-testid="credito-cliente" className="rounded-xl border border-[var(--line)] bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
+          <h2 className="text-[20px] font-semibold">Crédito ao cliente</h2>
+          <p data-testid="credito-estado" className="text-[17px]">
+            {!credit.available
+              ? "Consumidor final (sem NIF) não pode ter crédito."
+              : on
+                ? "Crédito autorizado: ao faturar aparece «Crédito». A fatura fica por pagar na conta corrente."
+                : "Sem crédito: ao faturar, «Crédito» não aparece para este cliente."}
+          </p>
+        </div>
+        {credit.available ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            data-testid="credito-autorizado"
+            disabled={!credit.onChange}
+            onClick={() => credit.onChange?.(!on)}
+            title={credit.onChange ? undefined : "Só quem pode faturar altera o crédito do cliente."}
+            className={"flex min-h-12 items-center gap-3 rounded-full border-2 px-4 py-2 text-[18px] font-semibold disabled:opacity-60 " + (on ? "border-[var(--glow-deep)] bg-[var(--glow)] text-white" : "border-[var(--line)] bg-white text-[var(--ink)]")}
+          >
+            <span aria-hidden className={"relative inline-block h-7 w-12 rounded-full transition-colors " + (on ? "bg-white/40" : "bg-[#d0d0dc]")}>
+              <span className={"absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all " + (on ? "left-6" : "left-1")} />
+            </span>
+            Crédito autorizado: {on ? "Sim" : "Não"}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+export function ClientAccount({ client, invoices, onSettle, credit }: { client: { id: string; name: string; nif: string; phone: string; email: string }; invoices: Invoice[]; /** Present only for people allowed to register payments. */ onSettle?: (invoiceId: string) => Promise<{ ok: boolean; error?: string }>; credit?: CreditControl }) {
   const [openOnly, setOpenOnly] = useState(false);
   const [settling, setSettling] = useState<Invoice | null>(null);
   const [settlePending, setSettlePending] = useState(false);
@@ -40,6 +82,7 @@ export function ClientAccount({ client, invoices, onSettle }: { client: { id: st
         <h1 className="text-[26px] font-semibold">{client.name}</h1>
         <p className="text-[16px] text-[var(--muted-text)]">NIF {client.nif || "—"} · {client.phone || "sem telefone"} · {client.email || "sem e-mail"}</p>
       </div>
+      {credit ? <CreditAuthorization credit={credit} /> : null}
       <section data-testid="conta-corrente" className="rounded-xl border border-[var(--line)] bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
           <div>
@@ -71,6 +114,7 @@ export function ClientAccount({ client, invoices, onSettle }: { client: { id: st
                 <tr key={invoice.id} data-testid="conta-linha" className="border-t border-[#eaeaf2]">
                   <td className="px-3 py-2">{formatMediumDate(new Date(invoice.issuedAt))}</td>
                   <td className="px-3 py-2">{invoice.number}<span className="block text-[13px] text-[var(--steel)]">{invoice.plate}</span>
+                    {invoice.onCredit && !invoice.paid ? <span data-testid="conta-credito" className="block text-[13px] font-semibold text-[var(--glow-deep)]">A crédito</span> : null}
                     {(invoice.creditNotes ?? []).map((note) => (
                       <a key={note.id} data-testid="conta-nota-credito" href={workshopPath(note.href)} className="block text-[14px] text-[#b42318]">Nota de crédito {note.number} · −{formatEUR(note.total)}</a>
                     ))}

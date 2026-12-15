@@ -326,6 +326,8 @@ export async function issueInvoice(orderId: string, paymentMethod = "Transferên
   if (!SHEET_PAYMENTS.includes(paymentMethod as (typeof SHEET_PAYMENTS)[number])) {
     return { ok: false, error: "Escolha o modo de pagamento." };
   }
+  // «Crédito» needs the per-customer authorization kept in the synced settings, which this server path does not read.
+  if (paymentMethod === "Crédito") return { ok: false, error: "Este cliente não tem crédito autorizado. Nada foi emitido." };
 
   const workshop = await prisma.workshop.findUnique({ where: { id: "default" } });
   if (!workshop) return { ok: false, error: "A oficina não está configurada." };

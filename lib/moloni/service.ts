@@ -1,6 +1,28 @@
-export const SHEET_PAYMENTS = ["Numerário", "Multibanco", "MB Way", "Transferência", "Cartão"] as const;
+/** Payment methods that are paid at once and map to a payment method of the invoicing program (Definições › Integrações). */
+export const PAID_PAYMENTS = ["Numerário", "Multibanco", "MB Way", "Transferência", "Cartão"] as const;
+/** «Crédito»: the invoice is issued but not paid; the amount stays in the customer's conta corrente. It needs no mapping. */
+export const CREDIT_PAYMENT = "Crédito";
+/** Payment methods offered when invoicing («Faturar»). */
+export const SHEET_PAYMENTS = [...PAID_PAYMENTS, CREDIT_PAYMENT] as const;
+
+export function isCreditPayment(method: string | null | undefined) {
+  return method === CREDIT_PAYMENT;
+}
+
+/** `paidAt` of an obra right after its invoice is issued: «Crédito» is never paid; other methods keep what they had. */
+export function paidAtAfterInvoice(method: string, previous: string | null | undefined) {
+  return isCreditPayment(method) ? null : previous ?? null;
+}
 
 export type SheetPayment = (typeof SHEET_PAYMENTS)[number];
+
+/**
+ * Payment methods shown in «Faturar» for one customer: «Crédito» only appears when credit is authorized for that
+ * customer (client record › «Crédito autorizado»). Everyone else sees only the paid methods.
+ */
+export function paymentsForClient(creditAuthorized: boolean): readonly SheetPayment[] {
+  return creditAuthorized ? SHEET_PAYMENTS : PAID_PAYMENTS;
+}
 
 export type MoloniCustomer = {
   name: string;

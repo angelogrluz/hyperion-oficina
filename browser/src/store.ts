@@ -24,10 +24,11 @@ import {
 } from "@/lib/domain";
 import { CONSUMIDOR_FINAL, consumerLimitError } from "@/lib/consumidor";
 import { purchaseTypeMovesStock } from "@/src/config";
-import { issueMoloniInvoice, issueMoloniQuote, SHEET_PAYMENTS } from "@/lib/moloni/service";
+import { issueMoloniInvoice, isCreditPayment, paidAtAfterInvoice, issueMoloniQuote, SHEET_PAYMENTS } from "@/lib/moloni/service";
+import { creditOfferedFor, readCreditStore } from "@/lib/client-credit";
 import { issueCloudCreditNote, issueCloudDocument } from "@/browser/src/moloni";
 import { CREDIT_NOTE_LABEL, CREDIT_NOTE_PROVIDER, creditableLines, creditNotesFromLogs, isCreditNoteLog, planCreditNote } from "@/lib/credit-notes";
-import { readCloudUser } from "@/browser/src/cloud";
+import { readCloudUser, reconcileSettings } from "@/browser/src/cloud";
 import { dateOnly, lisbonParts, zonedDateTime } from "@/lib/format";
 import type { StockArticle, StockEntryInput, StockLink } from "@/lib/stock-entry";
 import { buildInvoiceDraft } from "@/lib/invoice/draft";
@@ -1201,6 +1202,10 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
   if (bundle.lines.length === 0) return { ok: false as const, error: "A ordem não tem linhas para faturar." };
   const limit = consumerLimitError(bundle.client, bundle.lines);
   if (limit) return { ok: false as const, error: limit };
+  // «Crédito» only for a customer with «Crédito autorizado» on the client record (the server checks it again).
+  if (isCreditPayment(paymentMethod) && !creditOfferedFor(readCreditStore(), bundle.client)) {
+    return { ok: false as const, error: "Este cliente não tem crédito autorizado. Ativa «Crédito autorizado» na ficha do cliente ou escolhe outro modo de pagamento. Nada foi emitido." };
+  }
   const year = lisbonParts().year;
   let issued;
   try {
@@ -1208,10 +1213,13 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
     // when there is no connected program (simulated invoice), and only after nothing else failed.
     const payload = moloniPayload(bundle, nextDocumentSequence(snap, year, "FT"), year);
     const cloudUser = readCloudUser();
+    // The server reads the authorization from the synced settings: push this device's latest copy first.
+    if (cloudUser?.companyId && isCreditPayment(paymentMethod)) await reconcileSettings();
     const remote = cloudUser?.companyId
       ? await issueCloudDocument({
         companyId: cloudUser.companyId,
         kind: "fatura",
+        clientId: bundle.client.id,
         orderId,
         orderNumber: payload.orderNumber,
         paymentMethod,
@@ -1258,6 +1266,8 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
       saved.invoiceUrl = url;
       if (issued.externalId) saved.invoiceExternalId = String(issued.externalId);
       saved.paymentMethod = paymentMethod;
+      // «Crédito» is never registered as paid: the invoice stays por pagar (conta corrente) until «Registar pagamento».
+      saved.paidAt = paidAtAfterInvoice(paymentMethod, saved.paidAt);
       saved.dateOut = saved.dateOut ?? dateOnly(lisbonParts().iso).toISOString();
       saved.updatedAt = stamp();
       current.invoiceLogs.push({

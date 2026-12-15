@@ -30,7 +30,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { isConsumidorFinal } from "@/lib/consumidor";
-import { SHEET_PAYMENTS } from "@/lib/moloni/service";
+import { isCreditPayment, paymentsForClient } from "@/lib/moloni/service";
+import { CREDIT_CLIENTS_KEY, creditClientsSnapshot, creditOfferedFor, subscribeCreditClients } from "@/lib/client-credit";
 import { clearSheetDraft, discardNewSheetDraft, readSheetDraft, writeSheetDraft, type SheetDraft } from "@/lib/sheet-draft";
 import { markUnsaved, registerSaveFlush } from "@/lib/unsaved";
 import { ECOLUB_REF, defaultMargin, includesSearch, isOilArticle, lineAmounts, normalizeArticleDescription, normalizeNif, normalizePlate, parseDecimal, platesMatch, salePrice, sumTotals } from "@/lib/domain";
@@ -335,6 +336,8 @@ export function DocumentEditor({
   const [approval, setApproval] = useState<Approval>(normalizeApproval(draft?.approval ?? initial.approval, draft?.status ?? initial.status));
   const [approvalAt, setApprovalAt] = useState<string | null>(draft?.approvalAt ?? initial.approvalAt ?? null);
   const ecolubRate = useSyncExternalStore(subscribeEcolubRate, readEcolubRate, () => ecolubDefaults.rate);
+  // «Crédito autorizado» per customer (client record); re-read when it changes here or on another device.
+  const creditClients = useSyncExternalStore(subscribeCreditClients, creditClientsSnapshot, () => "{}");
   const [lines, setLines] = useState<Line[]>(() => {
     const saved = new Map(initial.lines.map((line) => [line.key, line]));
     return ((draft?.lines as Line[] | undefined) ?? initial.lines).map((line) => {
@@ -936,6 +939,9 @@ export function DocumentEditor({
   }
 
   const selectedClient = clientList.find((item) => item.id === clientId);
+  // «Crédito» appears in «Faturar» only for an identified customer with «Crédito autorizado».
+  const creditAllowed = creditOfferedFor({ [CREDIT_CLIENTS_KEY]: JSON.parse(creditClients) }, selectedClient ?? null);
+  const invoicePayments = paymentsForClient(creditAllowed);
 
   // Invoices and receipts are always the official PDF from the invoicing account; never an internal copy.
   async function openOfficial(kind: "fatura" | "recibo") {
@@ -1315,10 +1321,10 @@ export function DocumentEditor({
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
               Total a comunicar: {formatEUR(totals.total)} ({formatEUR(totals.base)} + IVA).
             </div>
-            <fieldset className="grid gap-2" disabled={invoiceBusy}>
-              <legend className="mb-1 text-sm font-medium">Modo de pagamento</legend>
-              {SHEET_PAYMENTS.map((method) => (
-                <label key={method} className="flex items-center gap-2 text-sm">
+            <fieldset data-testid="faturar-modos" className="grid gap-2" disabled={invoiceBusy}>
+              <legend className="mb-1 text-[16px] font-medium">Modo de pagamento</legend>
+              {invoicePayments.map((method) => (
+                <label key={method} className="flex items-center gap-2 text-[17px]">
                   <input
                     type="radio"
                     name="pagamento"
@@ -1330,7 +1336,10 @@ export function DocumentEditor({
                 </label>
               ))}
             </fieldset>
-            {payment && billingMode && billingMode !== "simulacao" && !billing.payments[payment] ? (
+            {isCreditPayment(payment) && creditAllowed ? (
+              <p data-testid="faturar-credito-aviso" className="rounded-lg bg-[#eef4fa] px-3 py-2 text-[16px] text-[var(--glow-deep)]">A fatura é emitida mas fica por pagar: o valor fica na conta corrente do cliente. Para registar o pagamento mais tarde, usa «Registar pagamento» na obra.</p>
+            ) : null}
+            {payment && !isCreditPayment(payment) && billingMode && billingMode !== "simulacao" && !billing.payments[payment] ? (
               <p className="text-sm text-amber-800">«{payment}» ainda não está associado a um método de pagamento em Definições › Integrações.</p>
             ) : null}
             {invoiceDialog?.error ? <p data-testid="faturar-erro" role="alert" className="text-sm text-red-700">{invoiceDialog.error}</p> : null}
@@ -1350,7 +1359,11 @@ export function DocumentEditor({
                   const needsSave = dirty || needsClose;
                   const fail = (message: string) => writeInvoiceDialog(key, { payment: method, error: message, busy: false });
                   // Checks that can fail run BEFORE the obra is closed, so a refused invoice never leaves it closed.
-                  if (billingMode && billingMode !== "simulacao" && !billing.payments[method]) {
+                  if (isCreditPayment(method) && !creditAllowed) {
+                    fail("Este cliente não tem crédito autorizado. Ativa «Crédito autorizado» na ficha do cliente ou escolhe outro modo de pagamento.");
+                    return;
+                  }
+                  if (billingMode && billingMode !== "simulacao" && !isCreditPayment(method) && !billing.payments[method]) {
                     fail(`«${method}» ainda não está associado a um método de pagamento em Definições › Integrações.`);
                     return;
                   }

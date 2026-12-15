@@ -36,6 +36,8 @@ import { OficinaMode, TechnicianStatus, type OficinaOrder } from "@/components/o
 import { AgendaPage } from "@/components/agenda-page";
 import { ResultsPage } from "@/components/results-page";
 import { ClientAccount, invoiceTotal } from "@/components/client-account";
+import { isCreditPayment } from "@/lib/moloni/service";
+import { canAuthorizeCredit, CREDIT_CLIENTS_KEY, creditClientsSnapshot, isCreditAuthorizedIn, setClientCreditAuthorized, subscribeCreditClients } from "@/lib/client-credit";
 import { PontosPage } from "@/components/pontos-page";
 import { FolhaPrint } from "@/components/folha-print";
 import { FolhaServicos } from "@/components/folha-servicos";
@@ -1121,6 +1123,7 @@ function ResultsScreen() {
 function ClientScreen() {
   const { id } = useParams();
   const snap = useSnap();
+  const creditClients = useSyncExternalStore(subscribeCreditClients, creditClientsSnapshot, () => "{}");
   if (!snap || !id) return null;
   const client = snap.clients.find((item) => item.id === id);
   if (!client) return <p className="p-6">Cliente não encontrado.</p>;
@@ -1130,10 +1133,20 @@ function ClientScreen() {
     issuedAt: order.invoiceIssuedAt || order.dateOut || order.updatedAt,
     total: invoiceTotal(snap.lines.filter((line) => line.orderId === order.id).map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice, discountPercent: line.discountPercent, vatRate: line.vatRate }))),
     paid: Boolean(order.paidAt),
+    onCredit: isCreditPayment(order.paymentMethod),
     plate: snap.vehicles.find((vehicle) => vehicle.id === order.vehicleId)?.plate ?? "",
     creditNotes: creditNotesFromLogs(snap.invoiceLogs, order.id).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` })),
   }));
-  return <ClientAccount client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email }} invoices={invoices} onSettle={can("faturacao.faturar") ? async (orderId) => {
+  const creditAuthorized = isCreditAuthorizedIn({ [CREDIT_CLIENTS_KEY]: JSON.parse(creditClients) }, client.id);
+  const credit = {
+    authorized: creditAuthorized,
+    available: canAuthorizeCredit(client),
+    onChange: can("faturacao.faturar") ? (on: boolean) => {
+      setClientCreditAuthorized(client.id, on);
+      toast.success(on ? "Crédito autorizado para este cliente." : "Crédito desativado para este cliente.");
+    } : undefined,
+  };
+  return <ClientAccount client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email }} invoices={invoices} credit={credit} onSettle={can("faturacao.faturar") ? async (orderId) => {
     const result = await markOrderPaid(orderId);
     if (!result.ok) { toast.error(result.error); return result; }
     toast.success("Fatura liquidada.");
