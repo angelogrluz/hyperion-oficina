@@ -5,6 +5,7 @@ import { CarSide } from "@/components/car-side";
 import { CompanyFooter } from "@/components/company-block";
 import { PrintButton } from "@/components/print-button";
 import { readSymptoms, subscribeSymptoms } from "@/lib/browser-cache";
+import { readDeliveryPromise, subscribeDeliveryPromises } from "@/lib/delivery-promises";
 import { companyDisplayName, companyLogoSrc, installationCompany, readCompanySettings, subscribeCompanySettings } from "@/lib/company-settings";
 import { formatMediumDate, formatQty, lisbonTime } from "@/lib/format";
 
@@ -55,6 +56,9 @@ export function FolhaServicos({
   lines: ServicoLine[];
 }) {
   const symptoms = useSyncExternalStore(subscribeSymptoms, () => readSymptoms(documentId), () => readSymptoms(""));
+  // The promise saved with the obra; the ?promessa= value from the link is only a fallback (older links).
+  const savedPromise = useSyncExternalStore(subscribeDeliveryPromises, () => readDeliveryPromise(documentId), () => "");
+  const shownPromise = savedPromise || promiseDelivery;
   const company = useSyncExternalStore(subscribeCompanySettings, readCompanySettings, () => installationCompany);
   const logo = companyLogoSrc(company);
 
@@ -86,7 +90,7 @@ export function FolhaServicos({
             </div>
             <div className="border border-black px-2 py-1">
               <p className="text-[10px]">Promessa de entrega:</p>
-              <p className="min-h-4 font-semibold">{promiseDelivery ? promessaLabel(promiseDelivery) : ""}</p>
+              <p className="min-h-4 font-semibold">{shownPromise ? promessaLabel(shownPromise) : ""}</p>
             </div>
           </div>
         </header>

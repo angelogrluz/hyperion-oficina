@@ -7,6 +7,7 @@ import { CompanyBlock, CompanyFooter } from "@/components/company-block";
 import { PrintButton } from "@/components/print-button";
 import { readSymptoms, subscribeSymptoms } from "@/lib/browser-cache";
 import { formatEUR, formatQty } from "@/lib/format";
+import { deliveryPromiseLabel, readDeliveryPromise, subscribeDeliveryPromises } from "@/lib/delivery-promises";
 
 export type FolhaPrintLine = {
   kind: "mao_de_obra" | "peca" | "servico" | "servico_externo";
@@ -63,6 +64,7 @@ export function FolhaPrint({
   totals: { base: number; vat: number; total: number };
 }) {
   const symptoms = useSyncExternalStore(subscribeSymptoms, () => readSymptoms(documentId), () => readSymptoms(""));
+  const deliveryPromise = useSyncExternalStore(subscribeDeliveryPromises, () => readDeliveryPromise(documentId), () => "");
 
   useEffect(() => {
     if (!autoPrint) return;
@@ -83,6 +85,12 @@ export function FolhaPrint({
             <p className="text-[10px] font-semibold tracking-[0.14em] text-[var(--glow)] uppercase">Folha de obra</p>
             <p className="mt-1 text-xl font-bold">{number}</p>
             <p className="text-neutral-600">Entrada: {dateLabel}</p>
+            {deliveryPromise.trim() ? (
+              <div data-testid="previsao-entrega-impressa" className="mt-2 ml-auto inline-block border-2 border-black px-3 py-1.5 text-right">
+                <p className="text-[13px] font-semibold tracking-wide uppercase">Previsão de entrega</p>
+                <p className="text-[20px] leading-tight font-bold">{deliveryPromiseLabel(deliveryPromise)}</p>
+              </div>
+            ) : null}
           </div>
         </div>
 

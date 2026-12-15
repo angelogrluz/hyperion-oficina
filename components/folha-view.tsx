@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { can, isAdmin, readCurrentUserId, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { AjudaObraPanel } from "@/components/ajuda-chat";
 import { cloudActive } from "@/browser/src/cloud";
@@ -20,6 +20,7 @@ import { ApprovalBadge } from "@/components/approval-badge";
 import { APPROVAL_LABEL, type Approval } from "@/lib/approval";
 import { readSymptoms, subscribeSymptoms, writeSymptoms, type SymptomItem } from "@/lib/browser-cache";
 import { DRAFT_SYMPTOMS_ID } from "@/lib/symptom-drafts";
+import { readDeliveryPromise, subscribeDeliveryPromises, writeDeliveryPromise } from "@/lib/delivery-promises";
 import { LINE_KINDS, lineKindLabel } from "@/lib/line-kinds";
 import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, priceFromMargin, round2, roundPrice } from "@/lib/domain";
 import { formatEUR } from "@/lib/format";
@@ -253,7 +254,10 @@ export function FolhaView({
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Folha de obra");
   const [promiseQuote, setPromiseQuote] = useState("");
-  const [promiseDelivery, setPromiseDelivery] = useState("");
+  // «Promessa de entrega» is saved with the obra (synced settings), so it survives printing, reloading and other devices.
+  const promiseKey = documentId || DRAFT_SYMPTOMS_ID;
+  const promiseDelivery = useSyncExternalStore(subscribeDeliveryPromises, () => readDeliveryPromise(promiseKey), () => "");
+  const setPromiseDelivery = useCallback((value: string) => writeDeliveryPromise(promiseKey, value), [promiseKey]);
   const [keyBox, setKeyBox] = useState("Não");
   const [book, setBook] = useState("Não");
   const [docs, setDocs] = useState("Não");
@@ -555,7 +559,7 @@ export function FolhaView({
         </label>
         <label className="flex min-w-0 flex-[1.3] flex-col justify-center bg-white px-2">
           <span className="text-[13px] tracking-wide text-[var(--steel)] uppercase">Promessa de entrega</span>
-          <input value={promiseDelivery} disabled={locked} placeholder="00/00/0000 00:00" onChange={(event) => headerActions.current.setPromiseDelivery(event.target.value)} className="h-8 w-full border-0 bg-transparent px-0 text-[17px] outline-none" />
+          <input data-testid="promessa-entrega" value={promiseDelivery} disabled={locked} placeholder="00/00/0000 00:00" onChange={(event) => headerActions.current.setPromiseDelivery(event.target.value)} className="h-8 w-full border-0 bg-transparent px-0 text-[17px] outline-none" />
         </label>
         <div className="flex items-center gap-2 bg-[#f4f6f8] px-2">
           <button type="button" disabled title="Indisponível nesta versão" className="size-6 cursor-not-allowed rounded-full border border-[#e1e2e5] bg-white text-[14px] text-[var(--steel)]">i</button>

@@ -11,6 +11,7 @@ import { commitStockEntry, removeStockEntry } from "@/app/actions/purchases";
 import { ensureConsumidorFinal, saveClient, saveSupplier, saveVehicle } from "@/app/actions/records";
 import { moveSymptoms, startNewSheetRequirements, writeStockLink, type CachedClient } from "@/lib/browser-cache";
 import { DRAFT_SYMPTOMS_ID } from "@/lib/symptom-drafts";
+import { moveDraftDeliveryPromise, startNewSheetDeliveryPromise } from "@/lib/delivery-promises";
 import { controlClass, Field, Select } from "@/components/field";
 import { FolhaView } from "@/components/folha-view";
 import { ClientPicker } from "@/components/client-picker";
@@ -279,6 +280,7 @@ export function DocumentEditor({
   // Once, when the sheet opens (the initializer below runs on every render, this one does not).
   useState(() => {
     if (!documentId) startNewSheetRequirements();
+    if (!documentId) startNewSheetDeliveryPromise();
     return true;
   });
   const draft = useRef((() => {
@@ -681,6 +683,7 @@ export function DocumentEditor({
     // The obra was just created: the requirements typed on its sheet now belong to it, whatever comes next
     // (before, this only happened when the page changed, so a save that stayed on the sheet left them in the draft).
     if (!documentId && mode === "order") moveSymptoms(DRAFT_SYMPTOMS_ID, savedId);
+    if (!documentId && mode === "order") moveDraftDeliveryPromise(savedId);
     if (!documentId && options?.navigate !== false) {
       clearSheetDraft("nova");
       router.push(mode === "order" ? `/ordens/${savedId}` : `/orcamentos/${savedId}`);
