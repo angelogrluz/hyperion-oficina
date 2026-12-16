@@ -1384,6 +1384,12 @@ function sameText(a: string, b: string) {
   return lineText(a).toUpperCase() === lineText(b).toUpperCase();
 }
 
+/** Moloni treats references as the same when they differ only by accents or cedilla (MANUTENCAO.A vs MANUTENÇAO.A). */
+function sameReference(a: string, b: string) {
+  const fold = (value: string) => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().trim();
+  return fold(a) === fold(b);
+}
+
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1409,7 +1415,7 @@ class LineProducts {
   // the line text: the reference itself when free or already named like that, else REF-2, REF-3, … reused by name.
   private async candidates(reference: string, name: string) {
     const exact = await moloniList(this.token, "products/getByReference", { company_id: this.companyId, reference, exact: "1" }).catch(() => [] as Array<Record<string, any>>);
-    const own = exact.find((item) => String(item.reference ?? "").toUpperCase() === reference && item.product_id);
+    const own = exact.find((item) => sameReference(String(item.reference ?? ""), reference) && item.product_id);
     // Same text apart from case/spacing (e.g. «EcoLub» vs «ECOLUB»): reuse it and print the article's spelling.
     if (own && sameText(String(own.name ?? ""), name)) return { id: String(own.product_id), name: String(own.name).trim(), taken: true };
     const variant = new RegExp(`^${escapeRegExp(reference)}-\\d+$`);
@@ -1422,9 +1428,9 @@ class LineProducts {
   private async variants(reference: string) {
     const base = reference.slice(0, 26);
     const listed = await moloniList(this.token, "products/getByReference", { company_id: this.companyId, reference: base, qty: "50" }).catch(() => [] as Array<Record<string, any>>);
-    const used = new Set(listed.map((item) => String(item.reference ?? "").toUpperCase()));
+    const used = listed.map((item) => String(item.reference ?? ""));
     const free: string[] = [];
-    for (let n = 2; n < 1000 && free.length < 4; n += 1) if (!used.has(`${base}-${n}`)) free.push(`${base}-${n}`);
+    for (let n = 2; n < 1000 && free.length < 4; n += 1) if (!used.some((item) => sameReference(item, `${base}-${n}`))) free.push(`${base}-${n}`);
     return free;
   }
 
@@ -1449,7 +1455,8 @@ class LineProducts {
       ?? this.taxes.find((item) => Number(item.value) > 0);
     const references = found.taken ? await this.variants(base) : [base];
     let lastError: unknown = null;
-    for (const reference of references) {
+    for (let i = 0; i < references.length; i += 1) {
+      const reference = references[i];
       const params = new URLSearchParams({
         company_id: this.companyId,
         category_id: this.category,
@@ -1495,6 +1502,13 @@ class LineProducts {
           return hit;
         }
         console.error("[prod] line product insert failed", reference, error instanceof Error ? error.message.slice(0, 200) : String(error));
+        // The lookup can miss an existing article whose reference differs only by an accent or cedilla.
+        // If the insert says the reference is taken, create the next free variant instead of stopping.
+        const message = error instanceof Error ? error.message : String(error);
+        if (/já existe|must be unique|\[4 reference\]/i.test(message) && references.length === 1 && reference === base) {
+          const extra = await this.variants(base);
+          for (const item of extra) if (!references.includes(item)) references.push(item);
+        }
       }
     }
     throw lastError instanceof Error ? lastError : new Error("Não foi possível criar o artigo da linha no programa de faturação.");
