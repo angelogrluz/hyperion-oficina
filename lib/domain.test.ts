@@ -134,7 +134,7 @@ test("ida e volta margem ↔ preço: a margem escrita volta igual (custos e marg
 test("totais continuam a arredondar ao cêntimo com preços de 4–6 casas (custos 2,38 · 3,12 · 35,29 a 11 %)", () => {
   const cases: Array<[number, number, number, number, number]> = [
     // custo, quantidade, base esperada, IVA 23 % esperado, total esperado
-    [2.38, 8, 21.13, 4.86, 25.99],
+    [2.38, 8, 21.13, 4.87, 26.0], // 21,1344 × 1,23 = 25,995 → 26,00 (total da linha arredondado, como a faturação)
     [3.12, 6, 20.78, 4.78, 25.56],
     [35.29, 1, 39.17, 9.01, 48.18],
   ];
@@ -147,8 +147,8 @@ test("totais continuam a arredondar ao cêntimo com preços de 4–6 casas (cust
   }
   const all = sumTotals(cases.map(([cost, quantity]) => ({ quantity, unitPrice: priceFromMargin(cost, 11), unitCost: cost, vatRate: 23, discountPercent: 0 })));
   assert.equal(all.base, 81.08); // Σ das bases de linha já ao cêntimo, como o programa de faturação
-  assert.equal(all.vat, 18.65);
-  assert.equal(all.total, 99.73);
+  assert.equal(all.vat, 18.66);
+  assert.equal(all.total, 99.74);
 });
 
 function round2Check(value: number) {
@@ -162,11 +162,11 @@ test("artigo de stock escolhido na folha: preço com margem exata (6 casas), o P
   const picked = priceFromMargin(2.38, 11);
   assert.equal(picked, 2.6418);
   assert.equal(marginFromCost(2.38, picked), 11);
-  // Totais continuam ao cêntimo: 8 × 2,6418 = 21,1344 → base 21,13, IVA 4,86, total 25,99
+  // Totais continuam ao cêntimo: 8 × 2,6418 = 21,1344 → base 21,13; total arredondar(21,1344 × 1,23) = 26,00; IVA 4,87
   const totals = sumTotals([{ quantity: 8, unitPrice: picked, unitCost: 2.38, vatRate: 23, discountPercent: 0 }]);
   assert.equal(totals.base, 21.13);
-  assert.equal(totals.vat, 4.86);
-  assert.equal(totals.total, 25.99);
+  assert.equal(totals.vat, 4.87);
+  assert.equal(totals.total, 26.0);
 });
 
 test("obra com preços de 3 casas: o total arredonda cada linha, como a faturação (2026/376)", () => {
@@ -181,4 +181,25 @@ test("obra com preços de 3 casas: o total arredonda cada linha, como a faturaç
   assert.equal(totals.base, 104.31);
   assert.equal(totals.vat, 23.99);
   assert.equal(totals.total, 128.30);
+});
+
+test("obra 2026/377: total da linha = arredondar(base × 1,23), como a faturação (798,53)", () => {
+  const totals = sumTotals([
+    { quantity: 1, unitPrice: 45, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 14.644, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 55.986, unitCost: 0, vatRate: 23 },
+    { quantity: 5, unitPrice: 0.09, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 22.5, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 126, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 49.042, unitCost: 0, vatRate: 23 },
+    { quantity: 2, unitPrice: 45, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 122.794, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 122.794, unitCost: 0, vatRate: 23 },
+  ]);
+  assert.equal(totals.base, 649.2);
+  assert.equal(totals.vat, 149.33);
+  assert.equal(totals.total, 798.53);
+  // 22,50 × 1,23 = 27,675 → 27,68 (meio cêntimo para cima, sem ruído de vírgula flutuante)
+  assert.equal(lineAmounts({ quantity: 1, unitPrice: 22.5, unitCost: 0, vatRate: 23 }).total, 27.68);
+  assert.equal(lineAmounts({ quantity: 1, unitPrice: 55.986, unitCost: 0, vatRate: 23 }).total, 68.86);
 });

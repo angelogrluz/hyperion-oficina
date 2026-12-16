@@ -869,23 +869,25 @@ function eur(value: number) {
   return `${value.toFixed(2).replace(".", ",")} €`;
 }
 
-// Same rounding as the app (lib/domain sumTotals) and the invoicing program's rounding per line:
-// document base = Σ round(line base, 2), document total = Σ round(line base + line IVA, 2), IVA = total − base.
+// Same rounding as the app (lib/domain lineAmounts/sumTotals) and the invoicing program:
+// line total = round(line base × (1 + rate), 2), document base = Σ round(line base, 2), total = Σ line totals, IVA = total − base.
 function expectedTotals(lines: Array<Record<string, number | string>>) {
-  const r2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const cents = (value: number) => {
+    const sign = value < 0 ? -1 : 1;
+    return (sign * Math.floor((Math.round(Math.abs(value) * 1e6) + 5000) / 10000)) / 100;
+  };
   const r6 = (value: number) => Math.round((value + Number.EPSILON) * 1e6) / 1e6;
   let base = 0;
   let total = 0;
   for (const line of lines) {
     const discount = Math.min(100, Math.max(0, Number(line.discountPercent ?? 0) || 0));
     const lineBase = r6(Number(line.quantity ?? 0) * Number(line.unitPrice ?? 0) * (1 - discount / 100));
-    const lineVat = r2(lineBase * (Number(line.vatRate ?? 23) / 100));
-    base += r2(lineBase);
-    total += r2(lineBase + lineVat);
+    base += cents(lineBase);
+    total += cents(r6((lineBase * (100 + Number(line.vatRate ?? 23))) / 100));
   }
-  const roundedBase = r2(base);
-  const roundedTotal = r2(total);
-  return { base: roundedBase, vat: r2(roundedTotal - roundedBase), total: roundedTotal };
+  const roundedBase = cents(base);
+  const roundedTotal = cents(total);
+  return { base: roundedBase, vat: cents(roundedTotal - roundedBase), total: roundedTotal };
 }
 
 /**

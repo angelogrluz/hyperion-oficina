@@ -238,21 +238,28 @@ export function roundPrice(value: number) {
   return Math.round((value + Number.EPSILON) * 1e6) / 1e6;
 }
 
+/** Half-up to the cent on the exact value (27,675 → 27,68), immune to binary float noise. */
+export function roundCents(value: number) {
+  const sign = value < 0 ? -1 : 1;
+  const micro = Math.round(Math.abs(value) * 1e6);
+  return (sign * Math.floor((micro + 5000) / 10000)) / 100;
+}
+
 /**
- * Line amounts keep the unit price precision: line base = qty × price × (1 − disc) (not rounded to cents),
- * line IVA = round(base × rate, 2), line total = round(base + IVA, 2).
- * Document totals follow the invoicing program's rounding per line, so the obra total is the invoice total:
- * document base = Σ round(line base, 2), document total = Σ line total, IVA = total − base.
+ * Same rounding as the invoicing program (checked on 2026/376 and 2026/377):
+ * line base = qty × price × (1 − disc) (unit price precision kept), line total = round(base × (1 + rate), 2),
+ * line IVA = line total − round(base, 2). Document base = Σ round(line base, 2), total = Σ line totals,
+ * IVA = total − base.
  */
 export function lineAmounts(line: MoneyLine): LineTotals {
   const discount = Math.min(100, Math.max(0, line.discountPercent ?? 0));
   const netUnit = line.unitPrice * (1 - discount / 100);
   const base = roundPrice(line.quantity * netUnit);
-  const vat = round2(base * (line.vatRate / 100));
+  const total = roundCents(roundPrice((base * (100 + line.vatRate)) / 100));
   return {
     base,
-    vat,
-    total: round2(base + vat),
+    vat: roundCents(total - roundCents(base)),
+    total,
     margin: round2((netUnit - line.unitCost) * line.quantity),
   };
 }
@@ -263,7 +270,7 @@ export function sumTotals(lines: MoneyLine[]): LineTotals {
   let margin = 0;
   for (const line of lines) {
     const totals = lineAmounts(line);
-    base += round2(totals.base);
+    base += roundCents(totals.base);
     total += totals.total;
     margin += totals.margin;
   }
@@ -280,7 +287,7 @@ export function sumTotalsUnroundedLines(lines: MoneyLine[]): LineTotals {
   for (const line of lines) {
     const totals = lineAmounts(line);
     base += totals.base;
-    vat += totals.vat;
+    vat += round2(totals.base * (line.vatRate / 100));
     margin += totals.margin;
   }
   const roundedBase = round2(base);
