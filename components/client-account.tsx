@@ -13,6 +13,7 @@ type Invoice = {
   issuedAt: string;
   total: number;
   paid: boolean;
+  receiptReady?: boolean;
   /** Issued with «Crédito»: unpaid on purpose, the amount stays here. */
   onCredit?: boolean;
   plate: string;
@@ -162,7 +163,7 @@ export function ClientAccount({ client, invoices, onSettle, onSettleMany, credit
                       <a className="rounded border border-[var(--glow)] px-2 py-1 text-[var(--glow)]" href={workshopPath(`/ordens/${invoice.id}/fatura?imprimir=1`)}>Imprimir fatura</a>
                       <a className="rounded border px-2 py-1" href={`mailto:${client.email}?subject=${encodeURIComponent(`Fatura ${invoice.number}`)}&body=${text}`}>E-mail</a>
                       <a className="rounded border px-2 py-1" href={`https://wa.me/${phone}?text=${text}`}>WhatsApp</a>
-                      {invoice.paid ? (
+                      {invoice.paid || invoice.receiptReady ? (
                         <>
                           <a className="rounded border border-[var(--glow)] px-2 py-1 text-[var(--glow)]" href={workshopPath(`/ordens/${invoice.id}/recibo?imprimir=1`)}>Imprimir recibo</a>
                           <a className="rounded border px-2 py-1" href={`mailto:${client.email}?subject=${encodeURIComponent(`Recibo ${invoice.number}`)}&body=${receipt}`}>E-mail recibo</a>

@@ -9,9 +9,17 @@ export function isCreditPayment(method: string | null | undefined) {
   return method === CREDIT_PAYMENT;
 }
 
-/** `paidAt` of an obra right after its invoice is issued: «Crédito» is never paid; other methods keep what they had. */
-export function paidAtAfterInvoice(method: string, previous: string | null | undefined) {
-  return isCreditPayment(method) ? null : previous ?? null;
+/** `paidAt` of an obra right after its invoice is issued: «Crédito» is never paid; the other methods are paid at once. */
+export function paidAtAfterInvoice(method: string, previous: string | null | undefined, now = new Date().toISOString()) {
+  return isCreditPayment(method) ? null : previous ?? now;
+}
+
+/** Receipt can be printed when the obra is paid, imported, or invoiced with a method that is paid at once. */
+export function receiptCanBePrinted(order: { paidAt?: string | null; paymentMethod?: string | null; invoiceProvider?: string | null }) {
+  if (order.paidAt) return true;
+  const provider = (order.invoiceProvider ?? "").toLowerCase();
+  if (provider === "importado" || provider === "keymaster") return true;
+  return (PAID_PAYMENTS as readonly string[]).includes(String(order.paymentMethod ?? ""));
 }
 
 export type SheetPayment = (typeof SHEET_PAYMENTS)[number];

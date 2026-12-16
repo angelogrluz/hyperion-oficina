@@ -36,7 +36,7 @@ import { OficinaMode, TechnicianStatus, type OficinaOrder } from "@/components/o
 import { AgendaPage } from "@/components/agenda-page";
 import { ResultsPage } from "@/components/results-page";
 import { ClientAccount, invoiceTotal } from "@/components/client-account";
-import { isCreditPayment } from "@/lib/moloni/service";
+import { isCreditPayment, receiptCanBePrinted } from "@/lib/moloni/service";
 import { canAuthorizeCredit, CREDIT_CLIENTS_KEY, creditClientsSnapshot, isCreditAuthorizedIn, setClientCreditAuthorized, subscribeCreditClients } from "@/lib/client-credit";
 import { PontosPage } from "@/components/pontos-page";
 import { FolhaPrint } from "@/components/folha-print";
@@ -165,7 +165,7 @@ function DocumentLists({ kind }: { kind: "faturas" | "recibos" | "orcamentos" })
   const rows = kind === "orcamentos"
     ? snap.quotes.map((quote) => ({ id: quote.id, href: `/ordens/${snap.orders.find((order) => order.quoteId === quote.id)?.id ?? ""}`, number: quote.number, detail: quote.problem || "Orçamento", when: quote.date })).sort((a, b) => newestFirst(a.when, b.when, a.number, b.number))
     : snap.orders
-      .filter((order) => kind === "recibos" ? Boolean(order.paidAt) : Boolean(order.invoiceNumber))
+      .filter((order) => kind === "recibos" ? Boolean(order.invoiceNumber) && receiptCanBePrinted(order) : Boolean(order.invoiceNumber))
       .map((order) => ({ id: order.id, href: `/ordens/${order.id}/${kind === "recibos" ? "recibo" : "fatura"}`, number: kind === "recibos" ? order.invoiceNumber ?? order.number : order.invoiceNumber ?? order.number, detail: order.problem || order.number, when: order.invoiceIssuedAt || order.dateIn }))
       .concat(kind === "faturas" ? creditNotesFromLogs(snap.invoiceLogs).map((note) => ({
         id: `nc:${note.id}`,
@@ -374,6 +374,8 @@ function OrderScreen() {
       suppliers={catalog.suppliers}
       invoice={order.invoiceNumber ? { number: order.invoiceNumber, provider: (order.invoiceProvider ?? "").toLowerCase() === "importado" || (order.invoiceProvider ?? "").toLowerCase() === "keymaster" ? "Importado" : (order.invoiceProvider ?? "Simulação") } : null}
       paid={Boolean(order.paidAt)}
+      paymentMethod={order.paymentMethod ?? null}
+      invoiceProvider={order.invoiceProvider ?? null}
       quoteNumber={order.quoteNumber ?? null}
       quoteUrl={order.quoteUrl ?? null}
       invoiceUrl={order.invoiceUrl ?? null}
@@ -692,7 +694,7 @@ function LoginPage() {
   );
 }
 
-type OfficialOrder = { id?: string; invoiceProvider?: string | null; invoiceSimulated?: boolean; invoiceNumber?: string | null; invoiceExternalId?: string | null; invoiceUrl?: string | null; originalDocumentUrl?: string | null };
+type OfficialOrder = { id?: string; invoiceProvider?: string | null; invoiceSimulated?: boolean; invoiceNumber?: string | null; invoiceExternalId?: string | null; invoiceUrl?: string | null; originalDocumentUrl?: string | null; paidAt?: string | null; paymentMethod?: string | null };
 
 /** A local mock invoice (no invoicing account was connected): there is no official document to fetch. */
 function isLocalSimulation(order: OfficialOrder) {
@@ -743,6 +745,8 @@ function useOfficialDocument(order: (OfficialOrder & { id: string }) | undefined
       kind,
       documentId: kind === "fatura" ? lookup.documentId : null,
       invoiceDocumentId: kind === "recibo" ? lookup.documentId : null,
+      issueReceipt: kind === "recibo" && receiptCanBePrinted(order),
+      paymentMethod: kind === "recibo" ? order.paymentMethod ?? null : null,
     }).then((result) => {
       if (!alive) return;
       if (result.found && result.url) {
@@ -771,7 +775,7 @@ function OfficialDocumentView({ kind, creditNote = false }: { kind: "fatura" | "
   const note = creditNote && snap && id ? creditNotesFromLogs(snap.invoiceLogs, id).find((item) => item.id === noteId) : undefined;
   const order = creditNote ? creditNoteDocument(invoiceOrder, note) : invoiceOrder;
   const importedOrder = ["importado", "keymaster"].includes((order?.invoiceProvider ?? "").toLowerCase());
-  const receiptBlocked = kind === "recibo" && order && !order.paidAt && !importedOrder;
+  const receiptBlocked = kind === "recibo" && order && !receiptCanBePrinted(order) && !importedOrder;
   const official = useOfficialDocument(order, kind, Boolean(order?.invoiceNumber) && !receiptBlocked, !creditNote);
   const frame = useRef<HTMLIFrameElement | null>(null);
   const printed = useRef(false);
@@ -1132,7 +1136,8 @@ function ClientScreen() {
     number: order.invoiceNumber ?? "",
     issuedAt: order.invoiceIssuedAt || order.dateOut || order.updatedAt,
     total: invoiceTotal(snap.lines.filter((line) => line.orderId === order.id).map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice, discountPercent: line.discountPercent, vatRate: line.vatRate }))),
-    paid: Boolean(order.paidAt),
+    paid: Boolean(order.paidAt) || ((order.paymentMethod ?? "") !== "" && (order.paymentMethod ?? "") !== "Crédito" && receiptCanBePrinted({ paidAt: null, paymentMethod: order.paymentMethod, invoiceProvider: null })),
+    receiptReady: receiptCanBePrinted(order),
     onCredit: isCreditPayment(order.paymentMethod),
     plate: snap.vehicles.find((vehicle) => vehicle.id === order.vehicleId)?.plate ?? "",
     creditNotes: creditNotesFromLogs(snap.invoiceLogs, order.id).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` })),

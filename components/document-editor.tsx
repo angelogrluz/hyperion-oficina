@@ -30,7 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { isConsumidorFinal, vehicleClientForSheet } from "@/lib/consumidor";
-import { isCreditPayment, paymentsForClient } from "@/lib/moloni/service";
+import { isCreditPayment, paymentsForClient, receiptCanBePrinted } from "@/lib/moloni/service";
 import { CREDIT_CLIENTS_KEY, creditClientsSnapshot, creditOfferedFor, subscribeCreditClients } from "@/lib/client-credit";
 import { clearSheetDraft, discardNewSheetDraft, readSheetDraft, writeSheetDraft, type SheetDraft } from "@/lib/sheet-draft";
 import { markUnsaved, registerSaveFlush } from "@/lib/unsaved";
@@ -232,6 +232,8 @@ export function DocumentEditor({
   creditNoteHref,
   creditNotes = [],
   paid = false,
+  paymentMethod = null,
+  invoiceProvider = null,
   orderHref,
   userName = "Admin",
   printHref,
@@ -255,6 +257,8 @@ export function DocumentEditor({
   creditNoteHref?: string;
   creditNotes?: Array<{ id: string; number: string; total: number; href: string }>;
   paid?: boolean;
+  paymentMethod?: string | null;
+  invoiceProvider?: string | null;
   orderHref?: string | null;
   userName?: string;
   printHref?: string;
@@ -960,6 +964,8 @@ export function DocumentEditor({
       kind,
       documentId: kind === "fatura" ? documentLookup.documentId : null,
       invoiceDocumentId: kind === "recibo" ? documentLookup.documentId : null,
+      issueReceipt: kind === "recibo",
+      paymentMethod: kind === "recibo" ? paymentMethod : null,
     }).catch(() => ({ found: false as const, url: undefined, documentId: undefined, documentType: undefined }))
       .finally(() => toast.dismiss(loading));
     if (result.found && result.url) {
@@ -1227,8 +1233,8 @@ export function DocumentEditor({
           // «Abrir fatura» opens the in-app official-PDF screen (same as credit notes), via invoiceHref.
           creditNoteHref={invoice && creditNoteHref ? workshopPath(creditNoteHref) : undefined}
           creditNotes={creditNotes.map((note) => ({ ...note, href: workshopPath(note.href) }))}
-          onOpenReceipt={invoice && (paid || (invoice.provider ?? "").toLowerCase() === "importado") ? () => { void openOfficial("recibo"); } : undefined}
-          paid={paid}
+          onOpenReceipt={invoice && receiptCanBePrinted({ paidAt: paid ? "paid" : null, paymentMethod, invoiceProvider: invoiceProvider ?? invoice.provider }) ? () => { void openOfficial("recibo"); } : undefined}
+          paid={paid || (Boolean(invoice) && !["importado", "keymaster"].includes(String(invoiceProvider ?? invoice?.provider ?? "").toLowerCase()) && receiptCanBePrinted({ paidAt: null, paymentMethod, invoiceProvider: null }))}
           onExternalInvoice={documentId && savedStatus === "concluida" && !invoice?.number && isAdmin() ? () => {
             if (dirty) { toast.error("Guarda a obra antes de a marcar como faturada."); return; }
             setExternalNumber("");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { CREDIT_PAYMENT, PAID_PAYMENTS, SHEET_PAYMENTS, isCreditPayment, paidAtAfterInvoice } from "./moloni/service";
+import { CREDIT_PAYMENT, PAID_PAYMENTS, SHEET_PAYMENTS, isCreditPayment, paidAtAfterInvoice, receiptCanBePrinted } from "./moloni/service";
 import { invoiceOwed as owedOnInvoice } from "./settle-invoice";
 import { PAYMENT_METHODS } from "./labels";
 
@@ -19,12 +19,12 @@ test("os métodos de pagamento das compras não mudam", () => {
   assert.deepEqual([...PAYMENT_METHODS], ["Transferência", "Multibanco", "Numerário", "Cartão", "Crédito"]);
 });
 
-test("fatura a «Crédito» não fica paga; os outros modos não mudam o estado de pagamento", () => {
+test("fatura a «Crédito» não fica paga; os outros modos ficam pagos ao faturar", () => {
   assert.equal(isCreditPayment("Crédito"), true);
   assert.equal(isCreditPayment("Numerário"), false);
   assert.equal(paidAtAfterInvoice("Crédito", null), null);
   assert.equal(paidAtAfterInvoice("Crédito", "2026-12-15T10:00:00.000Z"), null);
-  assert.equal(paidAtAfterInvoice("Numerário", null), null);
+  assert.equal(paidAtAfterInvoice("Numerário", null, "2026-12-16T16:18:29.000Z"), "2026-12-16T16:18:29.000Z");
   assert.equal(paidAtAfterInvoice("Cartão", "2026-12-15T10:00:00.000Z"), "2026-12-15T10:00:00.000Z");
 });
 
@@ -59,4 +59,11 @@ test("a janela Faturar não exige método associado para «Crédito» e a folha 
   const store = readFileSync("browser/src/store.ts", "utf8");
   assert.match(store, /saved\.paymentMethod = paymentMethod;/);
   assert.match(store, /saved\.paidAt = paidAtAfterInvoice\(paymentMethod, saved\.paidAt\)/);
+});
+
+test("recibo pode imprimir-se numa fatura em numerário ainda sem paidAt, mas não numa fatura a crédito por pagar", () => {
+  assert.equal(receiptCanBePrinted({ paidAt: null, paymentMethod: "Numerário", invoiceProvider: "Fatura certificada" }), true);
+  assert.equal(receiptCanBePrinted({ paidAt: null, paymentMethod: "Crédito", invoiceProvider: "Fatura certificada" }), false);
+  assert.equal(receiptCanBePrinted({ paidAt: "2026-12-16T16:00:00.000Z", paymentMethod: "Crédito", invoiceProvider: "Fatura certificada" }), true);
+  assert.equal(receiptCanBePrinted({ paidAt: null, paymentMethod: null, invoiceProvider: "importado" }), true);
 });

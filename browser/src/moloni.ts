@@ -213,6 +213,8 @@ export async function officialDocumentPdf(input: {
   kind: "fatura" | "recibo";
   documentId?: string | null;
   invoiceDocumentId?: string | null;
+  issueReceipt?: boolean;
+  paymentMethod?: string | null;
 }): Promise<{ found: boolean; url?: string; documentId?: string; documentType?: string; error?: string; reason?: string }> {
   // The function returns the official PDF bytes; a just-issued document may need a few seconds.
   for (let attempt = 0; ; attempt += 1) {
@@ -264,6 +266,8 @@ async function fetchOfficialPdf(input: {
   kind: "fatura" | "recibo";
   documentId?: string | null;
   invoiceDocumentId?: string | null;
+  issueReceipt?: boolean;
+  paymentMethod?: string | null;
 }): Promise<{ found: boolean; url?: string; documentId?: string; documentType?: string; error?: string; reason?: string }> {
   const db = supabase();
   if (!db || !input.companyId) return { found: false, reason: "no_session" };
@@ -276,6 +280,8 @@ async function fetchOfficialPdf(input: {
       kind: input.kind,
       document_id: input.kind === "fatura" ? input.documentId || undefined : undefined,
       invoice_document_id: input.kind === "recibo" ? input.invoiceDocumentId || undefined : undefined,
+      issue_receipt: input.kind === "recibo" && input.issueReceipt ? true : undefined,
+      payment_method: input.kind === "recibo" ? input.paymentMethod || undefined : undefined,
     },
   });
   if (error) {

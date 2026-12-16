@@ -1106,6 +1106,60 @@ async function searchDocuments(token: string, companyId: string, type: string, p
   return null;
 }
 
+
+async function issueLinkedReceipt(
+  token: string,
+  companyId: string,
+  invoice: Record<string, unknown>,
+  sets: Array<Record<string, unknown>>,
+  row: Record<string, unknown>,
+  paymentMethod: string,
+) {
+  const invoiceId = String(invoice.document_id ?? "");
+  if (!invoiceId || Number(invoice.status ?? 0) !== 1) return null;
+  // Already settled: do not issue a second receipt.
+  if (Number(invoice.reconciled_value ?? 0) > 0.004) {
+    console.log("[pdf] invoice already reconciled", invoiceId, invoice.reconciled_value);
+    return null;
+  }
+  const again = await findLinkedReceipt(token, companyId, invoice, String(invoice.year ?? ""));
+  if (again?.document_id) return again;
+  const year = String(invoice.year ?? new Date().getFullYear());
+  const receiptSet = sets.find((item) => compact(String(item.name ?? "")) === compact(`RC${year}`))
+    ?? sets.find((item) => /^rc\d{4}$/i.test(String(item.name ?? "").replace(/\s+/g, "")));
+  if (!receiptSet?.document_set_id) {
+    console.log("[pdf] no receipt series", year);
+    return null;
+  }
+  const map = cleanPayments(row.payment_map);
+  const method = map[paymentMethod] || map["Numerário"] || Object.values(map).find(Boolean) || "";
+  if (!method) {
+    console.log("[pdf] no payment method for receipt", paymentMethod);
+    return null;
+  }
+  const customerId = String(invoice.customer_id ?? "");
+  const value = Number(invoice.net_value ?? 0);
+  if (!customerId || !(value > 0)) return null;
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Lisbon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const params = new URLSearchParams();
+  params.set("company_id", companyId);
+  params.set("date", date);
+  params.set("document_set_id", String(receiptSet.document_set_id));
+  params.set("customer_id", customerId);
+  params.set("net_value", String(value));
+  params.set("associated_documents[0][associated_id]", invoiceId);
+  params.set("associated_documents[0][value]", String(value));
+  params.set("payments[0][payment_method_id]", String(method));
+  params.set("payments[0][date]", date);
+  params.set("payments[0][value]", String(value));
+  params.set("status", "1");
+  const created = await moloniPost(token, "receipts/insert", params);
+  const documentId = String(created.document_id ?? "");
+  console.log("[pdf] receipt issued", invoiceId, documentId, Boolean(documentId));
+  if (!documentId) return null;
+  return { document_id: documentId };
+}
+
 async function findLinkedReceipt(token: string, companyId: string, invoice: Record<string, unknown>, year: string) {
   const invoiceId = String(invoice.document_id ?? "");
   if (linkedTo(invoice, invoiceId) && String(invoice.document_type ?? "").toUpperCase() === "RC") return invoice;
@@ -1170,7 +1224,10 @@ async function lookupPdf(admin: Admin, companyId: string, body: Record<string, u
     const info = await moloniPost(ready.token, "documents/getOne", new URLSearchParams({ company_id: moloniCompanyId, document_id: invoiceDocumentId })).catch(() => ({}));
     console.log("[pdf] cached-invoice", invoiceDocumentId, "keys", Object.keys(info).slice(0, 20).join(","));
     if (info.document_id && numberMatches(info, parsed)) {
-      const receipt = parsed.type === "FR" ? info : await findLinkedReceipt(ready.token, moloniCompanyId, info, parsed.year);
+      let receipt = parsed.type === "FR" ? info : await findLinkedReceipt(ready.token, moloniCompanyId, info, parsed.year);
+      if (!receipt?.document_id && parsed.type !== "FR" && body.issue_receipt === true) {
+        receipt = await issueLinkedReceipt(ready.token, moloniCompanyId, info, sets, ready.data, String(body.payment_method ?? ""));
+      }
       if (receipt?.document_id) {
         const url = await pdfLink(ready.token, moloniCompanyId, String(receipt.document_id)).catch(() => "");
         if (url) return { found: true, reason: "ok", documentId: String(receipt.document_id), url, documentType: parsed.type === "FR" ? "FR" : "RC" };
@@ -1199,7 +1256,10 @@ async function lookupPdf(admin: Admin, companyId: string, body: Record<string, u
     const url = await pdfLink(ready.token, moloniCompanyId, String(invoice.document_id)).catch(() => "");
     return url ? { found: true, reason: "ok", documentId: String(invoice.document_id), url, documentType: "FR" } : { found: false, reason: "no_pdf" };
   }
-  const receipt = await findLinkedReceipt(ready.token, moloniCompanyId, info, parsed.year);
+  let receipt = await findLinkedReceipt(ready.token, moloniCompanyId, info, parsed.year);
+  if (!receipt?.document_id && body.issue_receipt === true) {
+    receipt = await issueLinkedReceipt(ready.token, moloniCompanyId, info, sets, ready.data, String(body.payment_method ?? ""));
+  }
   if (!receipt?.document_id) return { found: false, reason: "no_receipt", detail: `invoice=${invoice.document_id}` };
   const url = await pdfLink(ready.token, moloniCompanyId, String(receipt.document_id)).catch(() => "");
   console.log("[pdf] receipt", receipt.document_id, receipt.number, Boolean(url));
