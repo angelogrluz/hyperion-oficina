@@ -16,6 +16,8 @@ export type HomeRow = {
   total: number;
   /** Preview «obras em quadrados»: matrícula shown at the top of the card. */
   plate?: string;
+  /** «Teste de estrada»: name of the person the road test is assigned to. */
+  assignee?: string;
 };
 
 function SectionIcon({ section }: { section: BoardSection<HomeRow> }) {
@@ -49,6 +51,7 @@ function ObraSquare({ row }: { row: HomeRow }) {
         <span className="oq-model">{row.model}</span>
       </div>
       <p className="oq-client">{row.client || "Consumidor final"}</p>
+      {row.assignee ? <p data-testid="obra-responsavel" className="oq-client font-semibold">{row.assignee}</p> : null}
       <p className="oq-value tabular-nums">{formatEUR(row.total)}<span className="oq-vat"> c/IVA</span></p>
     </li>
   );

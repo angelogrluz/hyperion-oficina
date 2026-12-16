@@ -110,23 +110,31 @@ test("giving an obra a technician answers «Aguarda técnico»", () => {
   assert.equal(technicianOf("x"), "t1");
 });
 
-test("«Terminar» on an obra sends it to «Aguarda verificação»; an internal service does not", () => {
+test("«Terminar» on an obra only stops the clock: the obra stays with the technician, not in «Aguarda verificação»", () => {
   writeAssignments([{ orderId: "a", userId: "t1", position: 0 }]);
   writeLogs([]);
   startWork("t1", "obra", "a");
   finishWork("t1");
-  assert.equal(waitingOf("a"), "verificacao");
+  assert.equal(waitingOf("a"), "");
   assert.equal(technicianOf("a"), "t1");
   assert.ok(readLogs().every((item) => item.endedAt));
-  // Working on it again takes it out of the waiting state.
-  startWork("t1", "obra", "a");
-  assert.equal(waitingOf("a"), "");
-  stopWork("t1");
-  assert.equal(waitingOf("a"), "");
+  // A waiting state set by the manager is left as it is.
+  setWaiting("a", "material");
   startWork("t1", "interno", "srv-limpeza");
   finishWork("t1");
-  assert.equal(waitingOf("a"), "");
+  assert.equal(waitingOf("a"), "material");
   assert.deepEqual(readAssignments().map((item) => item.orderId), ["a"]);
+});
+
+test("putting a technician again takes the obra out of «Aguarda verificação» and «Teste de estrada»; «Aguarda material» stays", () => {
+  writeAssignments([{ orderId: "v", userId: "", position: 0, waiting: "verificacao" }, { orderId: "e", userId: "u-angelo", position: 0, waiting: "estrada" }, { orderId: "m", userId: "", position: 0, waiting: "material" }]);
+  assignTechnician("v", "t1");
+  assignTechnician("e", "t1");
+  assignTechnician("m", "t1");
+  assert.equal(waitingOf("v"), "");
+  assert.equal(waitingOf("e"), "");
+  assert.equal(waitingOf("m"), "material");
+  assert.equal(technicianOf("e"), "t1");
 });
 
 test("serviços internos: o relógio conta só o dia de hoje (desde a meia-noite de Lisboa), sem alterar os registos", async () => {

@@ -195,6 +195,14 @@ function DocumentLists({ kind }: { kind: "faturas" | "recibos" | "orcamentos" })
   );
 }
 
+/** Who has an obra that is in «Teste de estrada» (shown on its card on the Painel). */
+function roadTestAssignee(assignments: ReturnType<typeof readAssignments>, users: ReturnType<typeof readUsers>, orderId: string) {
+  const row = assignments.find((item) => item.orderId === orderId);
+  if (row?.waiting !== "estrada") return undefined;
+  if (!row.userId) return "Sem responsável";
+  return users.find((user) => user.id === row.userId)?.name ?? undefined;
+}
+
 function Home() {
   const snap = useSnap();
   const [filter, setFilter] = useState<Approval | "todas">("todas");
@@ -219,6 +227,7 @@ function Home() {
         client: client?.name ?? "",
         total: orderTotal(snap.lines.filter((line) => line.orderId === order.id)),
         plate: vehicle?.plate ?? "",
+        assignee: roadTestAssignee(assignments, users, order.id),
       };
     });
   const sections = buildBoard(rows, assignments, technicians);

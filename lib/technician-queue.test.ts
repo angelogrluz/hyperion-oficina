@@ -79,3 +79,14 @@ test("«tempo estipulado» counts labour and workshop service lines, not parts o
   assert.equal(estimatedHours(lines, "mix"), 3.5);
   assert.equal(estimatedHours(lines, "parts"), null);
 });
+
+test("«Aguarda verificação» leaves the technician's list; «Teste de estrada» is listed for the road-test user only", () => {
+  const list = [{ id: "v", status: "em_curso" }, { id: "e", status: "em_curso" }, { id: "n", status: "aberta" }];
+  const rows = [
+    { orderId: "v", userId: "tec-1", position: 0, waiting: "verificacao" as const },
+    { orderId: "e", userId: "u-angelo", position: 0, waiting: "estrada" as const },
+    { orderId: "n", userId: "tec-1", position: 1 },
+  ];
+  assert.deepEqual(technicianQueue(rows, "tec-1", list).map((item) => item.orderId), ["n"]);
+  assert.deepEqual(technicianQueue(rows, "u-angelo", list).map((item) => item.orderId), ["e"]);
+});

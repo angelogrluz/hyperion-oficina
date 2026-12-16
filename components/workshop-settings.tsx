@@ -38,6 +38,7 @@ import {
   type WorkshopUser,
 } from "@/lib/user-settings";
 import { readAssignments, readLogs, readPunches, readServices, subscribeOps, writeAssignments, writeLogs, writePunches, writeServices, type InternalService } from "@/lib/workshop-ops";
+import { readRoadTester, subscribeRoadTester, writeRoadTester } from "@/lib/road-test";
 import { readServiceTypes, subscribeServiceTypes, writeServiceTypes, type ServiceType } from "@/lib/booking-settings";
 import { purchaseTypes } from "@/src/config";
 
@@ -273,6 +274,7 @@ function UserFields({ users, matrix }: { users: WorkshopUser[]; matrix: Permissi
           apply({ ...user, id: result.userId, pin: pin || user.pin, email: "", linked: true });
         });
       }} /> : <button type="button" data-testid="utilizador-novo" className="h-10 w-fit rounded-lg bg-[var(--glow-deep)] px-3 font-semibold text-white" onClick={() => { setStaffError(""); setEditing({ id: crypto.randomUUID(), name: "", login: "", email: "", role: "mecanico", active: true, technician: true, clocksIn: true, pin: "" }); }}>Adicionar colaborador</button>}
+      <RoadTestField users={users} />
       <div data-testid="permissoes-matriz">
         <h2 className="text-[18px] font-semibold">Permissões</h2>
         <p className="mb-2 text-[15px] text-[var(--muted-text)]">O Admin tem sempre tudo. As outras funções editam-se aqui e aplicam-se ao utilizador atual.</p>
@@ -297,6 +299,26 @@ function UserFields({ users, matrix }: { users: WorkshopUser[]; matrix: Permissi
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** «Teste de estrada»: the one user authorized to do road tests. «Serviço terminado» sends the obra to this user. */
+function RoadTestField({ users }: { users: WorkshopUser[] }) {
+  const chosen = useSyncExternalStore(subscribeRoadTester, readRoadTester, () => "");
+  const options = users.filter((user) => user.active || user.id === chosen);
+  const missing = Boolean(chosen) && !users.some((user) => user.id === chosen);
+  return (
+    <div data-testid="teste-estrada-definicao" className="grid gap-2 rounded-xl border border-[var(--line)] p-3">
+      <h2 className="text-[18px] font-semibold">Teste de estrada</h2>
+      <p className="text-[15px] text-[var(--muted-text)]">Quando o técnico carrega em «Serviço terminado», a obra sai do nome dele e passa para «Teste de estrada», com a pessoa escolhida aqui. Quando essa pessoa carrega em «Serviço terminado», a obra passa para «Aguarda verificação».</p>
+      <label className="grid max-w-md gap-1 text-[16px]">
+        Autorizado a fazer o teste de estrada
+        <select data-testid="teste-estrada-utilizador" value={missing ? "" : chosen} onChange={(event) => writeRoadTester(event.target.value)} className="h-11 rounded-lg border border-[var(--line)] bg-white px-2 text-[16px]">
+          <option value="">Ninguém (o gestor aplica à mão)</option>
+          {options.map((user) => <option key={user.id} value={user.id}>{user.name}{user.active ? "" : " (inativo)"}</option>)}
+        </select>
+      </label>
     </div>
   );
 }

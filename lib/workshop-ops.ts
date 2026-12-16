@@ -150,8 +150,9 @@ export function assignTechnician(orderId: string, userId: string) {
     return;
   }
   const position = rest.filter((item) => item.userId === userId).length;
-  // Giving the obra a technician answers «Aguarda técnico»; the other waiting states stay.
-  const keep = waiting && waiting !== "tecnico" ? { waiting } : {};
+  // Giving the obra a technician answers «Aguarda técnico». It also takes the obra back from «Teste de estrada» or
+  // «Aguarda verificação»: the manager puts the technician again when something must be done again. «Aguarda material» stays.
+  const keep = waiting === "material" ? { waiting } : {};
   writeAssignments([...rest, { orderId, userId, position, ...keep }]);
 }
 
@@ -208,7 +209,8 @@ export function startWork(userId: string, kind: "obra" | "interno", targetId: st
   logs.push({ id: crypto.randomUUID(), userId, kind, targetId, startedAt: now, endedAt: null, carriedMs });
   writeLogs(logs);
   // Working on the obra again takes it out of any waiting state: it is «em curso» with the technician.
-  if (kind === "obra") setWaiting(targetId, "");
+  // «Teste de estrada» stays: the road-test person times the test and ends it with «Serviço terminado».
+  if (kind === "obra" && waitingOf(targetId) !== "estrada") setWaiting(targetId, "");
 }
 
 export function stopWork(userId: string) {
@@ -217,13 +219,11 @@ export function stopWork(userId: string) {
 }
 
 /**
- * The technician's «Terminar» on an obra: stops the clock and sends the obra to «Aguarda verificação».
- * An internal service ends without touching any obra.
+ * The technician's «Terminar»: only stops the clock. The obra stays under that technician's name and in the same
+ * state; it leaves the technician only with «Serviço terminado» (see lib/service-done.ts).
  */
 export function finishWork(userId: string) {
-  const open = openLog(userId);
   stopWork(userId);
-  if (open?.kind === "obra") setWaiting(open.targetId, "verificacao");
 }
 
 export function workedMs(orderId: string, now = Date.now()) {

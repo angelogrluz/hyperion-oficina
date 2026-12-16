@@ -1,5 +1,6 @@
 import { readCloudUser } from "@/browser/src/cloud";
 import { cloudBlankMode } from "@/lib/cloud-session";
+import { readRoadTester, withRoadTester } from "@/lib/road-test";
 
 const USERS_KEY = "hyperion-oficina-utilizadores";
 const MATRIX_KEY = "hyperion-oficina-permissoes";
@@ -170,7 +171,8 @@ export function readMatrix(): PermissionMatrix {
 
 export function writeMatrix(matrix: PermissionMatrix) {
   if (typeof localStorage === "undefined") return;
-  localStorage.setItem(MATRIX_KEY, JSON.stringify(matrix));
+  // The road-test user lives in the same synced blob under a reserved key: keep it.
+  localStorage.setItem(MATRIX_KEY, JSON.stringify(withRoadTester(matrix, readRoadTester())));
   notify();
   void import("@/browser/src/cloud").then((cloud) => cloud.afterLocalWrite());
 }

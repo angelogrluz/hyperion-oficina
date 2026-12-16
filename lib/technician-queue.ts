@@ -7,7 +7,8 @@ import type { Assignment } from "@/lib/workshop-ops";
  * invoiced (in the app, with «Marcar como faturada (externa)», or by the history import). So the obra status decides:
  * only obras that are still open (aberta, em_curso…) are listed. «concluida» (processo fechado, por faturar) is left
  * out, the same way the home page takes it out of the technician's section and puts it in «Processo fechado, por
- * faturar». An assignment whose obra no longer exists is left out too.
+ * faturar». An assignment whose obra no longer exists is left out too, and so is an obra in «Aguarda verificação».
+ * An obra in «Teste de estrada» is listed for the person it is assigned to (the road-test user).
  */
 export function isOpenForTechnician(order: { status: string; invoiceNumber?: string | null } | undefined): boolean {
   if (!order) return false;
@@ -26,7 +27,8 @@ export function technicianQueue<T extends { id: string; status: string; invoiceN
   if (!userId) return [];
   const byId = new Map(orders.map((order) => [order.id, order]));
   const listed = assignments
-    .filter((item) => item.userId === userId && isOpenForTechnician(byId.get(item.orderId)))
+    // «Aguarda verificação» is no longer with any technician (rows saved before «Serviço terminado» cleared the name).
+    .filter((item) => item.userId === userId && item.waiting !== "verificacao" && isOpenForTechnician(byId.get(item.orderId)))
     .sort((a, b) => a.position - b.position);
   if (runningOrderId && byId.has(runningOrderId) && !listed.some((item) => item.orderId === runningOrderId)) {
     const own = assignments.find((item) => item.userId === userId && item.orderId === runningOrderId);

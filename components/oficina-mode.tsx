@@ -25,10 +25,18 @@ import {
   readServices,
   startWork,
   subscribeOps,
+  waitingOf,
   workedMs,
 } from "@/lib/workshop-ops";
 import { technicianQueue } from "@/lib/technician-queue";
 import { markServiceDone } from "@/lib/service-done";
+import { readRoadTester, subscribeRoadTester } from "@/lib/road-test";
+
+/** Text of the «Serviço terminado?» confirmation: where the obra goes next. */
+function serviceDoneText(number: string, inRoadTest: boolean, roadTesterName: string) {
+  if (inRoadTest) return `Teste de estrada concluído: a obra ${number} passa para «Aguarda verificação» no Painel e sai do teu nome.`;
+  return `A obra ${number} sai do teu nome e passa para «Teste de estrada»${roadTesterName ? `, com ${roadTesterName}` : ""}.`;
+}
 import { visibleTechnicians } from "@/lib/attendance";
 
 export type OficinaOrder = {
@@ -45,7 +53,8 @@ export type OficinaOrder = {
 
 export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[]; admin?: boolean }) {
   useSyncExternalStore(subscribeOps, readPunches, readPunches);
-  const allTechnicians = useSyncExternalStore(subscribeAccess, readUsers, readUsers).filter((user) => user.active && user.technician);
+  const allUsers = useSyncExternalStore(subscribeAccess, readUsers, readUsers);
+  const allTechnicians = allUsers.filter((user) => user.active && user.technician);
   // Modo oficina (tablet): a technician who uses «Picar o ponto» is listed only while clocked in. The admin «Técnicos» page is unchanged.
   const users = admin ? allTechnicians : visibleTechnicians(allTechnicians, readPunches());
   const services = useSyncExternalStore(subscribeOps, readServices, readServices).filter((service) => service.active);
@@ -88,6 +97,8 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   }, [admin, chat, caseFor, techId, serviceId, touched]);
 
   const tech = users.find((user) => user.id === techId);
+  const roadTesterId = useSyncExternalStore(subscribeRoadTester, readRoadTester, () => "");
+  const roadTesterName = allUsers.find((user) => user.id === roadTesterId)?.name ?? "";
   const running = techId ? openLog(techId) : null;
   const queue = technicianQueue(readAssignments(), techId, orders, running?.kind === "obra" ? running.targetId : "");
   const order = orders.find((item) => item.id === orderId);
@@ -166,13 +177,16 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
             <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="servico-terminado-titulo">
               <div data-testid="servico-terminado-confirmar" className="w-full max-w-lg rounded-2xl bg-white p-6 text-[var(--text)]">
                 <h2 id="servico-terminado-titulo" className="text-[26px] font-semibold">Serviço terminado?</h2>
-                <p className="mt-2 text-[19px]">A obra {order.number} passa para «Aguarda verificação» no Painel.{running?.kind === "obra" && running.targetId === order.id ? " O tempo a decorrer nesta obra é parado agora." : ""}</p>
+                <p className="mt-2 text-[19px]">{serviceDoneText(order.number, waitingOf(order.id) === "estrada", roadTesterName)}{running?.kind === "obra" && running.targetId === order.id ? " O tempo a decorrer nesta obra é parado agora." : ""}</p>
                 <div className="mt-5 grid grid-cols-2 gap-3">
                   <button type="button" data-testid="servico-terminado-cancelar" className="h-14 rounded-xl border text-[20px] font-semibold" onClick={() => { setConfirmDone(false); touch(); }}>Cancelar</button>
                   <button type="button" data-testid="servico-terminado-sim" className="h-14 rounded-xl bg-[#1d7a45] text-[20px] font-semibold text-white" onClick={() => {
-                    const { stopped } = markServiceDone(tech.id, order.id);
+                    const { stopped, to, assignedTo } = markServiceDone(tech.id, order.id);
                     setConfirmDone(false);
-                    setDoneMsg(`Obra ${order.number} enviada para «Aguarda verificação».${stopped ? " Tempo parado." : ""}`);
+                    const who = allUsers.find((user) => user.id === assignedTo)?.name ?? "";
+                    setDoneMsg(to === "estrada"
+                      ? `Obra ${order.number} enviada para «Teste de estrada»${who ? `, com ${who}` : ""}.${stopped ? " Tempo parado." : ""}`
+                      : `Obra ${order.number} enviada para «Aguarda verificação».${stopped ? " Tempo parado." : ""}`);
                     touch();
                   }}>Sim, serviço terminado</button>
                 </div>
