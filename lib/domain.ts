@@ -239,9 +239,10 @@ export function roundPrice(value: number) {
 }
 
 /**
- * Same rounding as the invoicing program, so the app total is the invoice total to the cent:
- * line base = qty × price × (1 − disc) (not rounded), line IVA = round(base × rate, 2),
- * document base = round(Σ bases, 2), IVA = Σ line IVA, total = base + IVA.
+ * Line amounts keep the unit price precision: line base = qty × price × (1 − disc) (not rounded to cents),
+ * line IVA = round(base × rate, 2), line total = round(base + IVA, 2).
+ * Document totals follow the invoicing program's rounding per line, so the obra total is the invoice total:
+ * document base = Σ round(line base, 2), document total = Σ line total, IVA = total − base.
  */
 export function lineAmounts(line: MoneyLine): LineTotals {
   const discount = Math.min(100, Math.max(0, line.discountPercent ?? 0));
@@ -257,6 +258,22 @@ export function lineAmounts(line: MoneyLine): LineTotals {
 }
 
 export function sumTotals(lines: MoneyLine[]): LineTotals {
+  let base = 0;
+  let total = 0;
+  let margin = 0;
+  for (const line of lines) {
+    const totals = lineAmounts(line);
+    base += round2(totals.base);
+    total += totals.total;
+    margin += totals.margin;
+  }
+  const roundedBase = round2(base);
+  const roundedTotal = round2(total);
+  return { base: roundedBase, vat: round2(roundedTotal - roundedBase), total: roundedTotal, margin: round2(margin) };
+}
+
+/** Previous document sum, kept for purchases: bases are not rounded per line. */
+export function sumTotalsUnroundedLines(lines: MoneyLine[]): LineTotals {
   let base = 0;
   let vat = 0;
   let margin = 0;

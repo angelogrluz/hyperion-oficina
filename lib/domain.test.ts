@@ -146,9 +146,9 @@ test("totais continuam a arredondar ao cêntimo com preços de 4–6 casas (cust
     assert.equal(amounts.total, total, `total ${cost}`);
   }
   const all = sumTotals(cases.map(([cost, quantity]) => ({ quantity, unitPrice: priceFromMargin(cost, 11), unitCost: cost, vatRate: 23, discountPercent: 0 })));
-  assert.equal(all.base, 81.09); // Σ bases sem arredondar (81,0855), não Σ de linhas já arredondadas (81,08)
+  assert.equal(all.base, 81.08); // Σ das bases de linha já ao cêntimo, como o programa de faturação
   assert.equal(all.vat, 18.65);
-  assert.equal(all.total, 99.74);
+  assert.equal(all.total, 99.73);
 });
 
 function round2Check(value: number) {
@@ -167,4 +167,18 @@ test("artigo de stock escolhido na folha: preço com margem exata (6 casas), o P
   assert.equal(totals.base, 21.13);
   assert.equal(totals.vat, 4.86);
   assert.equal(totals.total, 25.99);
+});
+
+test("obra com preços de 3 casas: o total arredonda cada linha, como a faturação (2026/376)", () => {
+  const totals = sumTotals([
+    { quantity: 1, unitPrice: 45, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 8.162, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 10.654, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 10.92, unitCost: 0, vatRate: 23 },
+    { quantity: 1, unitPrice: 29.134, unitCost: 0, vatRate: 23 },
+    { quantity: 5, unitPrice: 0.09, unitCost: 0, vatRate: 23 },
+  ]);
+  assert.equal(totals.base, 104.31);
+  assert.equal(totals.vat, 23.99);
+  assert.equal(totals.total, 128.30);
 });

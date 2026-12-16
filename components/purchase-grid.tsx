@@ -20,7 +20,7 @@ import {
   normalizeRef,
   parseDecimal,
   salePrice,
-  sumTotals,
+  sumTotalsUnroundedLines,
 } from "@/lib/domain";
 import { formatEUR, formatQty } from "@/lib/format";
 import { readEcolubRate, subscribeEcolubRate } from "@/lib/ecolub-settings";
@@ -122,7 +122,7 @@ export function PurchaseGrid({
   const exact = catalog.some((article) => article.ref === typedRef);
   const showCreate = Boolean(typedRef.length >= 2 && !exact);
 
-  const totals = sumTotals(
+  const totals = sumTotalsUnroundedLines(
     lines.map((line) => ({
       quantity: parseDecimal(line.quantity) ?? 0,
       unitPrice: parseDecimal(line.cost) ?? 0,

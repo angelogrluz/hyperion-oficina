@@ -601,7 +601,7 @@ export function FolhaView({
   const externos = round2(computed.filter((row) => row.line.kind === "servico_externo").reduce((sum, row) => sum + row.amounts.base, 0));
   const desc = round2(computed.reduce((sum, row) => sum + (row.quantity * row.unitPrice - row.amounts.base), 0));
   const iva = round2(computed.reduce((sum, row) => sum + row.amounts.vat, 0));
-  const base = round2(computed.reduce((sum, row) => sum + row.amounts.base, 0));
+  const base = round2(computed.reduce((sum, row) => sum + round2(row.amounts.base), 0));
   const beforePrice = 1 + (lineEditMode ? 1 : 0) + 2 + (wide ? 1 : 0) + 1 + (showCosts && wide ? 2 : 0) + 2 + (showCosts && wide ? 1 : 0);
   const totalCols = 1 + (lineEditMode ? 1 : 0) + 2 + (wide ? 1 : 0) + 1 + (showCosts && wide ? 2 : 0) + 2 + (showCosts ? (wide ? 5 : 3) : 0) + (wide ? 2 : 0) + 1;
   const stockLine = lines.find((item) => item.key === stockKey && item.kind === "peca") ?? null;
