@@ -5,6 +5,7 @@ import {
   defaultMargin,
   defaultMinStock,
   isOilArticle,
+  isServiceArticle,
   latestEntryCost,
   isValidNif,
   isValidPlate,
@@ -22,7 +23,9 @@ import {
   salePrice,
   stockDelta,
 } from "@/lib/domain";
-import { CONSUMIDOR_FINAL, consumerLimitError } from "@/lib/consumidor";
+import { CONSUMIDOR_FINAL, consumerLimitError, vehicleClientForSheet } from "@/lib/consumidor";
+import { lineMovesStock } from "@/lib/stock-policy";
+import { stockEntryToKeep } from "@/lib/stock-entry";
 import { purchaseTypeMovesStock } from "@/src/config";
 import { issueMoloniInvoice, isCreditPayment, paidAtAfterInvoice, issueMoloniQuote, SHEET_PAYMENTS } from "@/lib/moloni/service";
 import { creditOfferedFor, readCreditStore } from "@/lib/client-credit";
@@ -877,7 +880,10 @@ export async function saveOrderRecord(id: string | null, input: {
           throw new Error("Uma das peças já não existe no stock.");
         }
       }
-      if (vehicle && clientId) vehicle.clientId = clientId;
+      if (vehicle && clientId) {
+        const client = snap.clients.find((item) => item.id === clientId);
+        vehicle.clientId = vehicleClientForSheet(vehicle.clientId, client ?? { id: clientId }) || vehicle.clientId;
+      }
       if (vehicle && input.km > vehicle.km) vehicle.km = input.km;
       const previousLines = id ? snap.lines.filter((line) => line.orderId === id) : [];
       for (const articleId of adjustOilStock(snap, previousLines, input.lines)) {
@@ -933,7 +939,7 @@ export async function saveOrderRecord(id: string | null, input: {
         }
       }
       snap.lines = snap.lines.filter((line) => line.orderId !== id);
-      pushLines(snap, { orderId: id }, input.lines);
+      pushLines(snap, { orderId: id }, linesWithConfirmedStock(input.lines, previousLines, snap));
       savedId = id;
     });
   } catch (error) {
@@ -942,12 +948,24 @@ export async function saveOrderRecord(id: string | null, input: {
   return { ok: true as const, id: savedId, stock };
 }
 
-function stockTaken(snap: Snapshot, lines: Array<{ articleId: string | null; quantity: number }>) {
+function linesWithConfirmedStock<T extends IncomingLine>(lines: T[], previous: DocLine[], snap: Snapshot): T[] {
+  return lines.map((line) => {
+    if (line.kind !== "peca") return { ...line, stockEntry: null };
+    const before = previous.find((item) => item.id === line.id);
+    return {
+      ...line,
+      stockEntry: stockEntryToKeep(line.stockEntry, before?.stockEntry, snap.purchaseLines, snap.purchases),
+    };
+  });
+}
+
+function stockTaken(snap: Snapshot, lines: Array<{ articleId: string | null; quantity: number; kind?: string; ref?: string }>) {
   const taken = new Map<string, number>();
   for (const line of lines) {
     if (!line.articleId) continue;
     const article = snap.articles.find((item) => item.id === line.articleId);
     if (!article) continue;
+    if (!lineMovesStock({ kind: line.kind, articleId: line.articleId, family: article.family, ref: article.ref || line.ref })) continue;
     taken.set(article.id, round2((taken.get(article.id) ?? 0) + line.quantity));
   }
   return taken;
@@ -1388,7 +1406,7 @@ export async function issueCreditNoteRecord(orderId: string, selection: Record<s
         });
         for (const back of plan.stockReturns) {
           const article = draft.articles.find((item) => item.id === back.articleId);
-          if (!article) continue;
+          if (!article || isServiceArticle(article)) continue;
           article.stockQty = round2(article.stockQty + back.quantity);
           article.updatedAt = issuedAt;
         }
@@ -1477,7 +1495,25 @@ export async function savePurchasesRecord(lines: PurchaseInput[]) {
             return;
           }
           const ref = normalizeRef(line.ref);
-          const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref });
+          const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref, description });
+          if (isServiceArticle({ family: line.family })) {
+            snap.purchaseLines.push({
+              id: uid(),
+              purchaseId: purchase.id,
+              articleId: null,
+              tipologia,
+              ref: line.ref.trim(),
+              description,
+              quantity: line.quantity,
+              cost: line.cost,
+              vatRate: line.vat,
+              margin: line.margin,
+              position,
+              stockBefore: 0,
+              costBefore: 0,
+            });
+            return;
+          }
           let article = snap.articles.find((item) => item.ref === ref);
           if (!article) {
             article = {
@@ -1588,6 +1624,9 @@ function syncLastCost(snap: Snapshot, articleId: string) {
 }
 
 export async function commitStockEntryRecord(input: StockEntryInput) {
+  if (isServiceArticle({ family: input.family })) {
+    return { ok: false as const, error: "Serviços e mão de obra não entram no stock." };
+  }
   const ref = normalizeRef(input.ref);
   if (!isValidRef(ref)) return { ok: false as const, error: `Referência inválida: ${input.ref || "(vazia)"}.` };
   const description = normalizeArticleDescription(input.description);
@@ -2272,9 +2311,9 @@ async function buildDemo(): Promise<Snapshot> {
     };
   };
   for (const line of snap.lines) {
-    if (!line.orderId || !line.articleId || line.kind === "mao_de_obra") continue;
+    if (!line.orderId || !line.articleId) continue;
     const article = snap.articles.find((item) => item.id === line.articleId);
-    if (!article) continue;
+    if (!article || !lineMovesStock({ kind: line.kind, articleId: line.articleId, family: article.family, ref: article.ref })) continue;
     article.stockQty = round2(article.stockQty - line.quantity);
   }
 
@@ -2314,7 +2353,25 @@ function applyPurchases(snap: Snapshot, lines: PurchaseInput[]) {
     group.forEach((line, position) => {
       const ref = normalizeRef(line.ref);
       const description = normalizeArticleDescription(line.description);
-      const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref });
+      if (isServiceArticle({ family: line.family })) {
+        snap.purchaseLines.push({
+          id: uid(),
+          purchaseId: purchase.id,
+          articleId: null,
+          tipologia: line.tipologia || "servicos",
+          ref,
+          description,
+          quantity: line.quantity,
+          cost: line.cost,
+          vatRate: line.vat,
+          margin: line.margin,
+          position,
+          stockBefore: 0,
+          costBefore: 0,
+        });
+        return;
+      }
+      const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref, description });
       let article = snap.articles.find((item) => item.ref === ref);
       if (!article) {
         article = {

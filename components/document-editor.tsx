@@ -9,7 +9,7 @@ import { consumerLimitError } from "@/lib/consumidor";
 import { lookupPlate } from "@/app/actions/plates";
 import { commitStockEntry, removeStockEntry } from "@/app/actions/purchases";
 import { ensureConsumidorFinal, saveClient, saveSupplier, saveVehicle } from "@/app/actions/records";
-import { moveSymptoms, startNewSheetRequirements, writeStockLink, type CachedClient } from "@/lib/browser-cache";
+import { moveSymptoms, readStockLinks, startNewSheetRequirements, writeStockLink, type CachedClient } from "@/lib/browser-cache";
 import { DRAFT_SYMPTOMS_ID } from "@/lib/symptom-drafts";
 import { moveDraftDeliveryPromise, startNewSheetDeliveryPromise } from "@/lib/delivery-promises";
 import { controlClass, Field, Select } from "@/components/field";
@@ -29,12 +29,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { isConsumidorFinal } from "@/lib/consumidor";
+import { isConsumidorFinal, vehicleClientForSheet } from "@/lib/consumidor";
 import { isCreditPayment, paymentsForClient } from "@/lib/moloni/service";
 import { CREDIT_CLIENTS_KEY, creditClientsSnapshot, creditOfferedFor, subscribeCreditClients } from "@/lib/client-credit";
 import { clearSheetDraft, discardNewSheetDraft, readSheetDraft, writeSheetDraft, type SheetDraft } from "@/lib/sheet-draft";
 import { markUnsaved, registerSaveFlush } from "@/lib/unsaved";
-import { ECOLUB_REF, defaultMargin, includesSearch, isOilArticle, lineAmounts, normalizeArticleDescription, normalizeNif, normalizePlate, parseDecimal, platesMatch, salePrice, sumTotals } from "@/lib/domain";
+import { reconcileEcolubLines } from "@/lib/ecolub-lines";
+import { ECOLUB_REF, defaultMargin, ecolubLitres, includesSearch, isOilArticle, isServiceArticle, lineAmounts, normalizeArticleDescription, normalizeNif, normalizePlate, parseDecimal, platesMatch, salePrice, sumTotals } from "@/lib/domain";
 import { ecolubDefaults } from "@/src/config";
 import { labourUnitPrice, readPriceSettings } from "@/lib/price-settings";
 import { readCompanySettings } from "@/lib/company-settings";
@@ -132,11 +133,12 @@ function draftMatchesSaved(
   }
   const lines = Array.isArray(draft.lines) ? (draft.lines as Line[]) : [];
   if (lines.length !== initial.lines.length) return false;
-  return lines.every((line, index) => {
+    return lines.every((line, index) => {
     const saved = initial.lines[index];
     return line.kind === saved.kind && text(line.description) === text(saved.description) && text(line.ref) === text(saved.ref)
       && text(line.note) === text(saved.note) && sameNumber(line.quantity, saved.quantity) && sameNumber(line.unitPrice, saved.unitPrice)
-      && sameNumber(line.unitCost, saved.unitCost) && sameNumber(line.discount, saved.discount) && sameNumber(line.vatRate, saved.vatRate);
+      && sameNumber(line.unitCost, saved.unitCost) && sameNumber(line.discount, saved.discount) && sameNumber(line.vatRate, saved.vatRate)
+      && text(line.stockEntry?.purchaseLineId) === text(saved.stockEntry?.purchaseLineId);
   });
 }
 
@@ -340,13 +342,17 @@ export function DocumentEditor({
   const creditClients = useSyncExternalStore(subscribeCreditClients, creditClientsSnapshot, () => "{}");
   const [lines, setLines] = useState<Line[]>(() => {
     const saved = new Map(initial.lines.map((line) => [line.key, line]));
+    const remembered = readStockLinks();
     return ((draft?.lines as Line[] | undefined) ?? initial.lines).map((line) => {
-      if (line.ref?.trim()) return line;
       const fresh = saved.get(line.key);
-      if (!fresh?.ref) return line;
-      return { ...line, ref: fresh.ref, articleId: line.articleId ?? fresh.articleId };
+      const withRef = line.ref?.trim() || !fresh?.ref ? line : { ...line, ref: fresh.ref, articleId: line.articleId ?? fresh.articleId };
+      if (withRef.stockEntry) return withRef;
+      const link = remembered[withRef.key];
+      return link ? { ...withRef, stockEntry: link } : withRef;
     });
   });
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
   const [partQuery, setPartQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(Boolean(draft && documentId));
@@ -416,7 +422,9 @@ export function DocumentEditor({
 
   function updateLine(key: string, patch: Partial<Line>) {
     touch();
-    setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+    const next = linesRef.current.map((line) => (line.key === key ? { ...line, ...patch } : line));
+    linesRef.current = next;
+    setLines(next);
   }
 
   function addLabour() {
@@ -441,11 +449,11 @@ export function DocumentEditor({
 
   function addPart(article: EditorArticle) {
     touch();
-    setLines((current) => [
-      ...current,
+    const next = [
+      ...linesRef.current,
       {
         key: crypto.randomUUID(),
-        kind: "peca",
+        kind: (isServiceArticle(article) ? "servico" : "peca") as Line["kind"],
         description: article.description,
         quantity: "1",
         unitPrice: num(salePrice(article.costPrice, article.marginPercent)),
@@ -456,12 +464,14 @@ export function DocumentEditor({
         articleId: article.id,
         ref: article.ref,
       },
-    ]);
+    ];
+    linesRef.current = next;
+    setLines(next);
     setPartQuery("");
   }
 
   function payloadLines() {
-    return lines.map((line) => {
+    return linesRef.current.map((line) => {
       const quantity = parseDecimal(line.quantity);
       const unitPrice = parseDecimal(line.unitPrice);
       const unitCost = parseDecimal(line.unitCost);
@@ -546,7 +556,7 @@ export function DocumentEditor({
       status,
       approval,
       approvalAt,
-      lines,
+      lines: linesRef.current,
     };
   }
 
@@ -588,9 +598,11 @@ export function DocumentEditor({
       ? vehicleList.find((item) => item.id === nextVehicleId)
       : vehicleList.find((item) => platesMatch(item.plate, normalizedPlate));
     // Only save the vehicle when something about it changed (each save is a full round trip).
+    const sheetClient = clientList.find((item) => item.id === clientId) ?? null;
+    const vehicleOwnerId = vehicleClientForSheet(knownVehicle?.clientId, sheetClient);
     const vehicleUnchanged = Boolean(knownVehicle)
       && knownVehicle!.plate === (normalizedPlate || knownVehicle!.plate)
-      && (knownVehicle!.clientId === (clientId || knownVehicle!.clientId))
+      && (knownVehicle!.clientId === (vehicleOwnerId || knownVehicle!.clientId))
       && knownVehicle!.brand === brand && knownVehicle!.model === model && (knownVehicle!.version ?? "") === version
       && yearText(knownVehicle!.year) === yearText(year) && (knownVehicle!.vin ?? "") === vin && (knownVehicle!.engine ?? "") === engine
       && (knownVehicle!.engineCode ?? "") === engineCode && (knownVehicle!.oil ?? "") === oil
@@ -599,7 +611,7 @@ export function DocumentEditor({
     if (vehicleUnchanged) nextVehicleId = knownVehicle!.id;
     else if (normalizedPlate || knownVehicle) {
       const formData = new FormData();
-      formData.set("clientId", clientId || knownVehicle?.clientId || "");
+      formData.set("clientId", vehicleOwnerId || knownVehicle?.clientId || "");
       formData.set("plate", normalizedPlate || knownVehicle?.plate || "");
       formData.set("brand", brand);
       formData.set("model", model);
@@ -803,54 +815,31 @@ export function DocumentEditor({
   function lineIsOil(line: Line) {
     if (line.ref.toUpperCase() === ECOLUB_REF) return false;
     const article = articleList.find((item) => item.id === line.articleId) ?? articleList.find((item) => item.ref === line.ref);
-    return isOilArticle({ family: article?.family, ref: line.ref, isOil: article?.isOil });
+    return isOilArticle({
+      family: article?.family,
+      ref: line.ref || article?.ref,
+      description: line.description || article?.description,
+      isOil: article?.isOil,
+    });
   }
 
   useEffect(() => {
     if (locked) return;
     setLines((current) => {
       const known = articleList.find((item) => item.ref === ECOLUB_REF);
-      const price = String(ecolubRate).replace(".", ",");
-      // Only the automatic eco-tax lines (note «eco:<oil line>») are managed here. An ECOLUB line the user
-      // typed (or edited) is a normal line and must never disappear; when there is one, it replaces the
-      // automatic ones so the tax is not charged twice.
-      const isAuto = (line: Line) => line.ref.toUpperCase() === ECOLUB_REF && line.note.startsWith("eco:");
-      const manual = current.some((line) => line.ref.toUpperCase() === ECOLUB_REF && !line.note.startsWith("eco:"));
-      if (manual) {
-        const kept = current.filter((line) => !isAuto(line));
-        return kept.length === current.length ? current : kept;
-      }
-      const pool = current.filter(isAuto);
-      const used = new Set<string>();
-      const next: Line[] = [];
-      for (const line of current) {
-        if (isAuto(line)) continue;
-        next.push(line);
-        if (!lineIsOil(line)) continue;
-        const claimed = pool.find((item) => item.note === `eco:${line.key}` && !used.has(item.key))
-          ?? pool.find((item) => !used.has(item.key));
-        const eco: Line = {
-          key: claimed?.key ?? crypto.randomUUID(),
-          kind: "peca",
-          description: known?.description ?? ecolubDefaults.description,
-          quantity: line.quantity,
-          unitPrice: price,
-          unitCost: price,
-          discount: "0",
-          vatRate: "23",
-          note: `eco:${line.key}`,
-          articleId: known?.id ?? claimed?.articleId ?? null,
-          ref: ECOLUB_REF,
-          stockEntry: null,
-        };
-        if (claimed) used.add(claimed.key);
-        next.push(eco);
-      }
-      const same = next.length === current.length && next.every((line, index) => {
-        const previous = current[index];
-        return previous && previous.key === line.key && previous.quantity === line.quantity && previous.unitPrice === line.unitPrice && previous.unitCost === line.unitCost && previous.note === line.note && previous.ref === line.ref;
+      const next = reconcileEcolubLines(current, {
+        rate: Number(ecolubRate) || 0,
+        description: known?.description ?? ecolubDefaults.description,
+        articleId: known?.id ?? null,
+        isOil: (line) => lineIsOil(line) && ecolubLitres({ description: line.description, ref: line.ref, quantity: parseDecimal(line.quantity) ?? 0 }) > 0,
+        quantityFor: (line) => String(ecolubLitres({
+          description: line.description,
+          ref: line.ref,
+          quantity: parseDecimal(line.quantity) ?? 0,
+        })).replace(".", ","),
       });
-      return same ? current : next;
+      if (next !== current) linesRef.current = next;
+      return next;
     });
   }, [lines, ecolubRate, articleList, locked]);
 
@@ -868,15 +857,15 @@ export function DocumentEditor({
     const article = draft.articleId
       ? articleList.find((item) => item.id === draft.articleId)
       : articleList.find((item) => item.ref.toLowerCase() === draft.ref.trim().toLowerCase());
-    setLines((current) => [
-      ...current,
+    const next = [
+      ...linesRef.current,
       article
         ? {
             key: crypto.randomUUID(),
-            kind: "peca" as const,
+            kind: (isServiceArticle(article) ? "servico" : "peca") as Line["kind"],
             description: normalizeArticleDescription(draft.description || article.description),
             quantity: draft.quantity || "1",
-            unitPrice: draft.unitPrice || num(salePrice(article.costPrice, defaultMargin({ family: article.family, ref: article.ref }))),
+            unitPrice: draft.unitPrice || num(salePrice(article.costPrice, defaultMargin({ family: article.family, ref: article.ref, description: article.description }))),
             unitCost: draft.unitCost || num(article.costPrice),
             discount: "0",
             vatRate: draft.vatRate || num(article.vatRate),
@@ -897,7 +886,9 @@ export function DocumentEditor({
             articleId: null,
             ref: draft.ref,
           },
-    ]);
+    ];
+    linesRef.current = next;
+    setLines(next);
   }
 
   async function createClientRecord(data: ClientForm): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -1088,8 +1079,13 @@ export function DocumentEditor({
                 ? current.map((item) => (item.id === next.id ? { ...item, ...next } : item))
                 : [...current, next];
             });
-            updateLine(input.lineKey, { stockEntry: result.link, articleId: result.article.id });
+            updateLine(input.lineKey, { stockEntry: result.link, articleId: result.article.id, ref: input.ref });
             writeStockLink(input.lineKey, result.link);
+            if (documentId) writeSheetDraft(draftWriter.current(documentId));
+            if (documentId && !locked) {
+              const saved = await flushRef.current({ silent: true, navigate: false });
+              if (!saved.ok) return { ok: false, error: "A entrada de stock foi registada, mas a folha não gravou a ligação. Guarda a obra outra vez." };
+            }
             return { ok: true };
           }}
           onRemoveStock={async (lineKey, purchaseLineId) => {
@@ -1128,7 +1124,7 @@ export function DocumentEditor({
             const typed = patch.ref.trim();
             const article = articleList.find((item) => item.ref.toLocaleLowerCase("pt-PT") === typed.toLocaleLowerCase("pt-PT"));
             updateLine(key, article
-              ? { ...patch, ref: article.ref, articleId: article.id, kind: "peca" }
+              ? { ...patch, ref: article.ref, articleId: article.id, kind: isServiceArticle(article) ? "servico" : "peca" }
               : { ...patch, ...(typed ? {} : { articleId: null }) });
           }}
           onRemove={(key) => { touch(); setLines((current) => current.filter((item) => item.key !== key && item.note !== `eco:${key}`)); }}

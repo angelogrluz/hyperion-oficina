@@ -1,6 +1,6 @@
 import { round2 } from "@/lib/domain";
 import { buildInvoiceLines } from "@/lib/invoice-payload";
-import { toLineKind } from "@/lib/line-kinds";
+import { lineMovesStock } from "@/lib/stock-policy";
 
 /**
  * Credit notes (notas de crédito) issued from an invoice. They are stored with the obra's document log
@@ -197,12 +197,12 @@ export function planCreditNote(lines: CreditableLine[], selection: Record<string
   return { ok: true, lines: picked, base: built.base, vat: built.vat, total: built.total, stockReturns: stockReturns(picked) };
 }
 
-/** Returned parts go back into stock; labour and services never move stock. */
-export function stockReturns(lines: Array<{ kind: string; articleId: string | null; quantity: number }>) {
+/** Returned parts go back into stock; labour and services never move stock, even when the line was stored as a part. */
+export function stockReturns(lines: Array<{ kind: string; articleId: string | null; quantity: number; family?: string | null; ref?: string | null }>) {
   const back = new Map<string, number>();
   for (const line of lines) {
-    if (!line.articleId || toLineKind(line.kind) !== "peca" || !(line.quantity > 0)) continue;
-    back.set(line.articleId, round3((back.get(line.articleId) ?? 0) + line.quantity));
+    if (!lineMovesStock(line) || !(line.quantity > 0)) continue;
+    back.set(line.articleId!, round3((back.get(line.articleId!) ?? 0) + line.quantity));
   }
   return [...back.entries()].map(([articleId, quantity]) => ({ articleId, quantity }));
 }

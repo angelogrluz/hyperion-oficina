@@ -7,6 +7,7 @@ export const FAMILIES = [
   "Filtros",
   "Travões",
   "Ignição",
+  "Serviço",
   "Outro",
 ] as const;
 

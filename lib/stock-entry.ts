@@ -22,6 +22,21 @@ export type StockArticle = {
   family: string;
 };
 
+/** A confirmed entry stays on the line until its purchase is gone. A later save of the sheet must not drop it. */
+export function stockEntryToKeep(
+  incoming: StockLink | null | undefined,
+  previous: StockLink | null | undefined,
+  purchaseLines: Array<{ id: string }>,
+  purchases: Array<{ id: string; voided?: boolean }>,
+): StockLink | null {
+  if (incoming) return incoming;
+  if (!previous?.purchaseLineId || !previous.purchaseId) return null;
+  const line = purchaseLines.some((item) => item.id === previous.purchaseLineId);
+  const purchase = purchases.find((item) => item.id === previous.purchaseId);
+  if (!line || !purchase || purchase.voided) return null;
+  return previous;
+}
+
 export type StockEntryInput = {
   ref: string;
   description: string;

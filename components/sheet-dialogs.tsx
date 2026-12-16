@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { lookupNif } from "@/browser/src/lookup-api";
 import { clientWithNif } from "@/lib/client-search";
-import { includesSearch, isValidNif, normalizeNif, normalizeSearch, parseDecimal } from "@/lib/domain";
+import { includesSearch, normalizeNif, normalizeSearch, optionalNifError, parseDecimal } from "@/lib/domain";
 import { readPurchaseMemory, writePurchaseMemory } from "@/lib/browser-cache";
 import { lisbonParts } from "@/lib/format";
 import type { StockLink } from "@/lib/stock-entry";
@@ -60,8 +60,9 @@ export function ClientEditDialog({
       setError("Indique o nome.");
       return;
     }
-    if (!isValidNif(data.nif)) {
-      setError("NIF inválido.");
+    const nifError = optionalNifError(data.nif);
+    if (nifError) {
+      setError(nifError);
       return;
     }
     if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
@@ -86,35 +87,35 @@ export function ClientEditDialog({
           <DialogDescription>A folha passa a mostrar estes dados.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-xs sm:col-span-2">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             Nome
             <Input value={name} onChange={(event) => setName(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             NIF
             <Input value={nif} onChange={(event) => setNif(event.target.value)} inputMode="numeric" className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Telefone
             <Input value={phone} onChange={(event) => setPhone(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs sm:col-span-2">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             E-mail
             <Input value={email} onChange={(event) => setEmail(event.target.value)} type="email" className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs sm:col-span-2">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             Morada
             <Textarea value={address} onChange={(event) => setAddress(event.target.value)} className="min-h-16" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Código postal
             <Input value={postalCode} onChange={(event) => setPostalCode(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Localidade
             <Input value={city} onChange={(event) => setCity(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs sm:col-span-2">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             Notas
             <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} className="min-h-16" />
           </label>
@@ -187,8 +188,9 @@ export function NewClientDialog({
       setError("Indica o nome.");
       return;
     }
-    if (!isValidNif(data.nif)) {
-      setError("NIF inválido.");
+    const nifError = optionalNifError(data.nif);
+    if (nifError) {
+      setError(nifError);
       return;
     }
     if (existing) {
@@ -222,15 +224,16 @@ export function NewClientDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-xs sm:col-span-2">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             Nome
             <Input data-testid="novo-cliente-nome" value={name} autoFocus={!initial?.name} onChange={(event) => setName(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             NIF
-            <Input data-testid="novo-cliente-nif" value={nif} autoFocus={Boolean(initial?.name) && !initial?.nif} onChange={(event) => setNif(event.target.value)} onBlur={lookup} inputMode="numeric" className="h-9" />
+            <Input data-testid="novo-cliente-nif" value={nif} autoFocus={Boolean(initial?.name) && !initial?.nif} onChange={(event) => setNif(event.target.value)} onBlur={lookup} inputMode="numeric" className="h-10 text-[16px]" placeholder="Opcional" />
+            <span className="text-[16px] leading-snug text-[var(--muted-text)]">Sem contribuinte podes gravar na mesma. A viatura fica neste cliente e a obra pode ser faturada como consumidor final.</span>
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Telefone
             <Input value={phone} onChange={(event) => setPhone(event.target.value)} className="h-9" />
           </label>
@@ -251,7 +254,7 @@ export function NewClientDialog({
                 <span key={client.id} className="flex flex-wrap items-center justify-between gap-2">
                   <span>{client.name}{client.nif ? ` · NIF ${client.nif}` : ""}</span>
                   {onUseExisting ? (
-                    <Button type="button" variant="outline" className="h-7 px-2 text-xs" onClick={() => { onUseExisting(client.id); onClose(); }}>
+                    <Button type="button" variant="outline" className="h-7 px-2 text-[16px]" onClick={() => { onUseExisting(client.id); onClose(); }}>
                       Usar este
                     </Button>
                   ) : null}
@@ -260,19 +263,19 @@ export function NewClientDialog({
             </div>
           ) : null}
           {note ? <p className="text-[13px] text-[var(--muted-text)] sm:col-span-2">{note}</p> : null}
-          <label className="grid gap-1 text-xs sm:col-span-2">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             E-mail
             <Input value={email} onChange={(event) => setEmail(event.target.value)} type="email" className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs sm:col-span-2">
+          <label className="grid gap-1 text-[16px] sm:col-span-2">
             Morada
             <Textarea value={address} onChange={(event) => setAddress(event.target.value)} className="min-h-16" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Código postal
             <Input value={postalCode} onChange={(event) => setPostalCode(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Localidade
             <Input value={city} onChange={(event) => setCity(event.target.value)} className="h-9" />
           </label>
@@ -426,23 +429,23 @@ export function StockEntryDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Tipologia
             <Input value="Produto (stock)" readOnly className="h-9 bg-[var(--paper)]" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Referência
             <Input value={ref} onChange={(event) => setRef(event.target.value.toUpperCase())} className="h-9 bg-white font-mono uppercase" aria-label="Referência" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Descrição
             <Input value={line.description} readOnly className="h-9 bg-[var(--paper)]" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Quantidade a dar entrada
             <Input value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="decimal" className="h-9" />
           </label>
-          <div className="relative grid gap-1 text-xs">
+          <div className="relative grid gap-1 text-[16px]">
             <label htmlFor="fornecedor-stock">Fornecedor</label>
             <Input
               id="fornecedor-stock"
@@ -489,23 +492,23 @@ export function StockEntryDialog({
               </div>
             ) : null}
           </div>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Nº fatura de compra
             <Input value={invoice} onChange={(event) => setInvoice(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Data da fatura
             <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             Custo unitário s/IVA
             <Input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="decimal" className="h-9" />
           </label>
-          <label className="grid gap-1 text-xs">
+          <label className="grid gap-1 text-[16px]">
             IVA
             <Input value={vat} onChange={(event) => setVat(event.target.value)} inputMode="decimal" className="h-9" />
           </label>
-          <label className="flex items-center gap-2 text-xs sm:col-span-2">
+          <label className="flex items-center gap-2 text-[16px] sm:col-span-2">
             <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
             Lembrar fornecedor e nº fatura
           </label>

@@ -67,19 +67,21 @@ export async function saveArticle(id: string | null, formData: FormData) {
   const { parseDecimal, normalizeRef, normalizeArticleDescription, isOilArticle, defaultMargin, defaultMinStock } = await import("@/lib/domain");
   const ref = normalizeRef(text(formData, "ref"));
   const family = text(formData, "family") || "Produto";
+  const description = normalizeArticleDescription(text(formData, "description"));
+  const oil = isOilArticle({ family, ref, description });
   const marginInput = text(formData, "marginPercent");
-  const margin = marginInput ? parseDecimal(marginInput) : defaultMargin({ family, ref });
+  const margin = marginInput ? parseDecimal(marginInput) : defaultMargin({ family, ref, description });
   const cost = parseDecimal(text(formData, "costPrice"));
   return saveArticleRecord(id, {
     ref,
-    description: normalizeArticleDescription(text(formData, "description")),
+    description,
     family,
     costPrice: cost ?? 0,
     marginPercent: margin ?? 40,
     vatRate: parseDecimal(text(formData, "vatRate")) ?? 23,
     stockQty: parseDecimal(text(formData, "stockQty")) ?? 0,
-    minStock: parseDecimal(text(formData, "minStock")) ?? defaultMinStock({ family, ref, isOil: isOilArticle({ family, ref }) }),
-    isOil: isOilArticle({ family, ref }),
+    minStock: parseDecimal(text(formData, "minStock")) ?? defaultMinStock({ family, ref, description, isOil: oil }),
+    isOil: oil,
   });
 }
 

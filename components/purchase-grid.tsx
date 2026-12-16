@@ -15,6 +15,7 @@ import {
   ecolubAmount,
   includesSearch,
   inheritedPurchaseHeader,
+  ecolubLitres,
   isOilArticle,
   normalizeRef,
   parseDecimal,
@@ -169,10 +170,11 @@ export function PurchaseGrid({
     setLines((current) => {
       const litres = current.reduce((sum, line) => {
         if (line.ref.toUpperCase() === ECOLUB_REF) return sum;
-        if (line.tipologia !== "oleo" && !line.isOil) return sum;
-        return sum + (parseDecimal(line.quantity) ?? 0);
+        const oil = line.tipologia === "oleo" || line.isOil || isOilArticle({ family: line.family, ref: line.ref, description: line.description, isOil: line.isOil });
+        if (!oil) return sum;
+        return sum + ecolubLitres({ description: line.description, ref: line.ref, quantity: parseDecimal(line.quantity) ?? 0 });
       }, 0);
-      const source = [...current].reverse().find((line) => line.ref.toUpperCase() !== ECOLUB_REF && (line.tipologia === "oleo" || line.isOil));
+      const source = [...current].reverse().find((line) => line.ref.toUpperCase() !== ECOLUB_REF && (line.tipologia === "oleo" || line.isOil || isOilArticle({ family: line.family, ref: line.ref, description: line.description, isOil: line.isOil })));
       const known = catalog.find((article) => article.ref === ECOLUB_REF);
       const header = inheritedPurchaseHeader(today, source);
       const eco: Line = {

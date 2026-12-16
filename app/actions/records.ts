@@ -11,6 +11,7 @@ import {
   defaultMinStock,
   isOilArticle,
   isValidNif,
+  optionalNifError,
   isValidPlate,
   isValidRef,
   isValidVin,
@@ -40,7 +41,7 @@ function refresh() {
 
 const clientSchema = z.object({
   name: z.string().trim().min(2, "Indique o nome.").max(120),
-  nif: z.string().refine(isValidNif, "NIF inválido."),
+  nif: z.string().refine((value) => optionalNifError(value) == null, "NIF inválido."),
   phone: z.string().max(40),
   email: z.string().max(120).refine((value) => value === "" || z.string().email().safeParse(value).success, "E-mail inválido."),
   address: z.string().max(240),
@@ -63,10 +64,12 @@ export async function saveClient(id: string | null, formData: FormData): Promise
   });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
 
-  const duplicate = await prisma.client.findFirst({
-    where: { nif: parsed.data.nif, NOT: id ? { id } : undefined },
-  });
-  if (duplicate) return { ok: false, error: "Já existe um cliente com este NIF." };
+  if (parsed.data.nif) {
+    const duplicate = await prisma.client.findFirst({
+      where: { nif: parsed.data.nif, NOT: id ? { id } : undefined },
+    });
+    if (duplicate) return { ok: false, error: "Já existe um cliente com este NIF." };
+  }
 
   try {
     const client = id
@@ -202,11 +205,11 @@ export async function saveArticle(id: string | null, formData: FormData): Promis
   const family = text(formData, "family") || "Produto";
   const cost = parseDecimal(text(formData, "costPrice"));
   const marginInput = text(formData, "marginPercent");
-  const margin = marginInput ? parseDecimal(marginInput) : defaultMargin({ family, ref });
+  const margin = marginInput ? parseDecimal(marginInput) : defaultMargin({ family, ref, description });
   const vat = parseDecimal(text(formData, "vatRate")) ?? 23;
   const stock = parseDecimal(text(formData, "stockQty")) ?? 0;
   const minStock = parseDecimal(text(formData, "minStock"));
-  const oil = isOilArticle({ family, ref });
+  const oil = isOilArticle({ family, ref, description });
 
   if (!isValidRef(ref)) return { ok: false, error: "A referência deve ter 2 a 24 caracteres, em maiúsculas." };
   if (description.length < 2) return { ok: false, error: "Indique a descrição." };

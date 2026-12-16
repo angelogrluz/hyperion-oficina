@@ -10,6 +10,19 @@ export function isConsumidorFinal(client?: { nif?: string | null } | null) {
   return client?.nif === CONSUMIDOR_FINAL.nif;
 }
 
+/**
+ * Invoicing as consumidor final must not take the vehicle off the client who owns it
+ * (including a client saved without contribuinte).
+ */
+export function vehicleClientForSheet(
+  vehicleClientId: string | null | undefined,
+  sheetClient: { id: string; nif?: string | null } | null | undefined,
+) {
+  if (!sheetClient?.id) return vehicleClientId || "";
+  if (isConsumidorFinal(sheetClient) && vehicleClientId && vehicleClientId !== sheetClient.id) return vehicleClientId;
+  return sheetClient.id;
+}
+
 /** Above this total (with IVA) a final consumer must be identified on the invoice. */
 export const CONSUMIDOR_FINAL_LIMIT = 1000;
 

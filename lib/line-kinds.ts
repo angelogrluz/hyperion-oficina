@@ -1,3 +1,5 @@
+import { isServiceArticle } from "@/lib/domain";
+
 export type LineKind = "mao_de_obra" | "peca" | "servico" | "servico_externo";
 
 export const LINE_KINDS: { value: LineKind; label: string }[] = [
@@ -21,8 +23,8 @@ export function isServiceKind(kind: string) {
  * (MO = labour, IPO/inspection = external service, travel/alignment = service), and a line
  * with an unknown reference is a part, without one it is labour.
  */
-export function guessLineKind(input: { ref: string; description: string; hasArticle: boolean }): LineKind {
-  if (input.hasArticle) return "peca";
+export function guessLineKind(input: { ref: string; description: string; hasArticle: boolean; family?: string | null }): LineKind {
+  if (input.hasArticle) return isServiceArticle(input) ? "servico" : "peca";
   const ref = input.ref.trim().toUpperCase();
   const text = `${ref} ${input.description}`.toLowerCase();
   if (/^(MO|M\.O\.?|MAO|MÃO)$/.test(ref)) return "mao_de_obra";

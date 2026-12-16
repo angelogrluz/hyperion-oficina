@@ -445,7 +445,7 @@ export function FolhaView({
           data-testid="consumidor-final"
           aria-pressed={consumidorFinal}
           onClick={() => onFinalRef.current(!consumidorFinal)}
-          className={`h-7 rounded px-2 text-left font-semibold ${consumidorFinal ? "bg-[var(--glow)] text-[16px] text-white" : client ? "border border-white/20 bg-transparent text-[13px] text-white/80 hover:bg-white/10" : "border border-white/20 bg-white/10 text-[16px] text-white hover:bg-white/20"}`}
+          className={`min-h-10 rounded px-2 py-1 text-left text-[16px] font-semibold ${consumidorFinal ? "bg-[var(--glow)] text-white" : client ? "border border-white/20 bg-transparent text-white/90 hover:bg-white/10" : "border border-white/20 bg-white/10 text-white hover:bg-white/20"}`}
         >
           {consumidorFinal ? "Consumidor final ativo" : client ? "Faturar como consumidor final" : "Consumidor final"}
         </button>
@@ -453,6 +453,8 @@ export function FolhaView({
           <p className="rounded border border-[var(--glow)] bg-[var(--glow)]/20 px-2 py-1 text-[16px] leading-snug">
             Faturação: Consumidor final, NIF 999999990, sem morada. Os orçamentos desta folha usam este cliente.
           </p>
+        ) : client && !String(client.nif ?? "").replace(/\s/g, "") ? (
+          <p data-testid="cliente-sem-nif" className="text-[16px] leading-snug text-white/90">Sem contribuinte. A viatura fica neste cliente e podes faturar como consumidor final.</p>
         ) : null}
         <div className="flex items-center justify-between gap-1">
           <p className="text-[14px] tracking-wide text-white/70 uppercase">Contacto cliente</p>
@@ -1228,8 +1230,7 @@ export function FolhaView({
           onSave={(input) => {
             const article = articles.find((item) => item.ref.toLocaleLowerCase("pt-PT") === input.ref.toLocaleLowerCase("pt-PT"))
               ?? articles.find((item) => item.id === stockLine.articleId);
-            const family = article?.family || (isOilArticle({ ref: input.ref }) ? "Óleo" : "Produto");
-            onLine(stockLine.key, { ref: input.ref, ...(article ? { articleId: article.id, kind: "peca" } : {}) });
+            const family = article?.family || (isOilArticle({ ref: input.ref, description: stockLine.description }) ? "Óleo" : "Produto");
             return onCommitStock({
               lineKey: stockLine.key,
               ref: input.ref,

@@ -80,21 +80,80 @@ export function isValidVin(vin: string) {
   return vin === "" || /^[A-HJ-NPR-Z0-9]{17}$/.test(vin);
 }
 
+/** Filters, clutches and other parts that mention oil or a viscosity, but are not oil. */
+const NOT_OIL = /\b(FILTROS?|FILTERS?|JUNTAS?|BOMBAS?|CORREIAS?|PASTILHAS?|DISCOS?|AMORTECEDORES?|VELAS?|MAXILAS?|ROLAMENTOS?|EMBRAIAGEM|EMBRAIAGENS)\b/;
+/** SAE grade: 5W30, 5W-30, 0W20, 10W40. */
+const SAE_VISCOSITY = /\b\d{1,2}\s*W\s*-?\s*\d{2}\b/;
+const OIL_WORD = /\b(OLEO|OLEOS|LUBRIFICANTE|LUBRIFICANTES)\b/;
+
+function articleText(input: { ref?: string | null; description?: string | null }) {
+  return stripDiacritics(`${input.ref ?? ""} ${input.description ?? ""}`).toUpperCase();
+}
+
+/**
+ * Oils the workshop actually sells, including cans stored as family «Produto» with is_oil false
+ * (for example «TOTAL QUARTZ INEO LONG LIFE 5W30 5L», ref TOTALINEOLL).
+ * A filter or another part that merely mentions oil is not an oil.
+ */
 export function isOilArticle(input: {
   family?: string | null;
   ref?: string | null;
+  description?: string | null;
   isOil?: boolean;
 }) {
   if (input.isOil) return true;
-  const family = stripDiacritics(input.family ?? "").toLowerCase();
-  if (family === "oleo") return true;
+  const family = stripDiacritics(input.family ?? "").toLowerCase().trim();
+  if (family === "oleo" || family === "oleos" || family === "lubrificante" || family === "lubrificantes") return true;
+  const text = articleText(input);
+  if (NOT_OIL.test(text)) return false;
   const ref = (input.ref ?? "").toUpperCase();
-  return ref.startsWith("OLEO-") || ref.startsWith("OLEO_");
+  if (ref.startsWith("OLEO-") || ref.startsWith("OLEO_")) return true;
+  if (SAE_VISCOSITY.test(text)) return true;
+  return OIL_WORD.test(text);
+}
+
+/** Labour and workshop services are not stock, whatever line kind the sheet stored. */
+export function isServiceArticle(input: { family?: string | null }) {
+  const family = stripDiacritics(input.family ?? "")
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (
+    family === "servico"
+    || family === "servicos"
+    || family === "mao de obra"
+    || family === "servico externo"
+    || family === "servicos externos"
+  );
+}
+
+/**
+ * Litres for the ECOLUB line (0,09 €/L). A can marked «5L» with quantity 1 is 5 litres.
+ * A line already sold by the litre (no pack size) uses its quantity.
+ */
+export function ecolubLitres(input: { description?: string | null; ref?: string | null; quantity: number }) {
+  const qty = Number.isFinite(input.quantity) ? input.quantity : 0;
+  if (!(qty > 0)) return 0;
+  const text = articleText(input);
+  const packs = [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*L(?:ITROS?)?\b/g)];
+  const raw = packs.at(-1)?.[1];
+  if (!raw) return round2(qty);
+  const pack = Number(raw.replace(",", "."));
+  if (!(pack > 0) || pack > 1000) return round2(qty);
+  return round2(qty * pack);
+}
+
+/** Empty contribuinte is allowed. A filled NIF still has to be valid. */
+export function optionalNifError(nif: string) {
+  if (!nif) return null;
+  return isValidNif(nif) ? null : "NIF inválido.";
 }
 
 export function defaultMargin(input: {
   family?: string | null;
   ref?: string | null;
+  description?: string | null;
   isOil?: boolean;
 }) {
   const ref = (input.ref ?? "").toUpperCase();
@@ -108,6 +167,7 @@ export function defaultMargin(input: {
 export function defaultMinStock(input: {
   family?: string | null;
   ref?: string | null;
+  description?: string | null;
   isOil?: boolean;
 }) {
   const ref = (input.ref ?? "").toUpperCase();

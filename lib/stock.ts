@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import {
   defaultMinStock,
   isOilArticle,
+  isServiceArticle,
   latestEntryCost,
   nextCost,
   normalizeArticleDescription,
@@ -81,7 +82,26 @@ export async function postPurchases(tx: Prisma.TransactionClient, lines: Incomin
         continue;
       }
       const ref = normalizeRef(line.ref);
-      const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref });
+      const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref, description });
+      if (isServiceArticle({ family: line.family })) {
+        await tx.purchaseLine.create({
+          data: {
+            purchaseId: purchase.id,
+            articleId: null,
+            tipologia,
+            ref: line.ref.trim(),
+            description,
+            quantity: line.quantity,
+            cost: line.cost,
+            vatRate: line.vat,
+            margin: line.margin,
+            position,
+            stockBefore: 0,
+            costBefore: 0,
+          },
+        });
+        continue;
+      }
       let article = await tx.article.findUnique({ where: { ref } });
       if (!article) {
         article = await tx.article.create({
@@ -211,6 +231,9 @@ export async function upsertSheetStock(tx: Prisma.TransactionClient, input: Stoc
   const invoiceNumber = input.invoiceNumber.trim();
   const ref = normalizeRef(input.ref);
   const description = normalizeArticleDescription(input.description);
+  if (isServiceArticle({ family: input.family })) {
+    throw new Error("Serviços e mão de obra não entram no stock.");
+  }
   const quantity = round2(input.quantity);
   const cost = round2(input.cost);
   const vat = input.vat;

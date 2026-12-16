@@ -32,6 +32,8 @@ let current: CloudUser | null = null;
 let applyingRemote = false;
 
 export function cloudConfigured() {
+  // Local preview only: VITE_OFFLINE=1 uses the demo data on this computer and does not talk to the server.
+  if ((env as { VITE_OFFLINE?: string }).VITE_OFFLINE === "1") return false;
   return Boolean(SUPABASE_ANON_KEY);
 }
 
