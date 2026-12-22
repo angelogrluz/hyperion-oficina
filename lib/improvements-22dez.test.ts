@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildStateDelta, countDeltaChanges, hasStateDeltaChanges, type StateTables } from "./state-delta";
@@ -204,4 +205,11 @@ test("ECOLUB only triggers for Óleo/Lubrificante families, never for parts ment
   assert.equal(isOilArticle({ family: "Óleos", ref: "5W40", description: "LUBRIFICANTE 5W40" }), true);
   assert.equal(isOilArticle({ family: "Lubrificante", ref: "LUB1", description: "TOTAL QUARTZ 5L" }), true);
   assert.equal(isOilArticle({ family: "Lubrificantes", ref: "LUB2", description: "CASTROL EDGE" }), true);
+});
+
+test("browser/src/main.tsx imports all runtime helpers it calls", () => {
+  const src = readFileSync(new URL("../browser/src/main.tsx", import.meta.url), "utf8");
+  for (const sym of ["isBareWorkshopPath", "rememberAfterLoginPath", "isConsumableGroupEntry", "isPurchaseStockLink", "round2"]) {
+    assert.match(src, new RegExp(`import [^;]*\\b${sym}\\b`), `Missing import for ${sym} in browser/src/main.tsx`);
+  }
 });
