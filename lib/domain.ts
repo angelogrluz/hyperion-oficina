@@ -80,20 +80,17 @@ export function isValidVin(vin: string) {
   return vin === "" || /^[A-HJ-NPR-Z0-9]{17}$/.test(vin);
 }
 
-/** Filters, clutches and other parts that mention oil or a viscosity, but are not oil. */
-const NOT_OIL = /\b(FILTROS?|FILTERS?|JUNTAS?|BOMBAS?|CORREIAS?|PASTILHAS?|DISCOS?|AMORTECEDORES?|VELAS?|MAXILAS?|ROLAMENTOS?|EMBRAIAGEM|EMBRAIAGENS)\b/;
-/** SAE grade: 5W30, 5W-30, 0W20, 10W40. */
-const SAE_VISCOSITY = /\b\d{1,2}\s*W\s*-?\s*\d{2}\b/;
-const OIL_WORD = /\b(OLEO|OLEOS|LUBRIFICANTE|LUBRIFICANTES)\b/;
-
 function articleText(input: { ref?: string | null; description?: string | null }) {
   return stripDiacritics(`${input.ref ?? ""} ${input.description ?? ""}`).toUpperCase();
 }
 
+const OIL_FAMILIES = new Set(["oleo", "oleos", "lubrificante", "lubrificantes"]);
+
 /**
- * Oils the workshop actually sells, including cans stored as family «Produto» with is_oil false
- * (for example «TOTAL QUARTZ INEO LONG LIFE 5W30 5L», ref TOTALINEOLL).
- * A filter or another part that merely mentions oil is not an oil.
+ * Only articles in an oil/lubricant family («Óleo», «Óleos», «Lubrificante», «Lubrificantes»)
+ * trigger ECOLUB. Never matches the bare word «óleo» in a description (e.g. «BUJÃO DE ÓLEO»,
+ * «ANILHA BUJÃO ÓLEO», «BOMBA DE ÓLEO», «SENSOR NÍVEL ÓLEO»).
+ * An explicit non-oil family overrides any legacy isOil: true flag saved by the previous rule.
  */
 export function isOilArticle(input: {
   family?: string | null;
@@ -101,15 +98,9 @@ export function isOilArticle(input: {
   description?: string | null;
   isOil?: boolean;
 }) {
-  if (input.isOil) return true;
   const family = stripDiacritics(input.family ?? "").toLowerCase().trim();
-  if (family === "oleo" || family === "oleos" || family === "lubrificante" || family === "lubrificantes") return true;
-  const text = articleText(input);
-  if (NOT_OIL.test(text)) return false;
-  const ref = (input.ref ?? "").toUpperCase();
-  if (ref.startsWith("OLEO-") || ref.startsWith("OLEO_")) return true;
-  if (SAE_VISCOSITY.test(text)) return true;
-  return OIL_WORD.test(text);
+  if (family) return OIL_FAMILIES.has(family);
+  return Boolean(input.isOil);
 }
 
 /** Labour and workshop services are not stock, whatever line kind the sheet stored. */

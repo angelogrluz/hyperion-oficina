@@ -110,6 +110,7 @@ export async function issueCloudDocument(input: {
   orderId?: string;
   orderNumber: string;
   paymentMethod?: string;
+  notes?: string;
   /** Client record id: the server checks «Crédito autorizado» for this customer before an invoice «a crédito». */
   clientId?: string;
   total: number;
@@ -129,6 +130,7 @@ export async function issueCloudDocument(input: {
       order_id: input.orderId,
       order_number: input.orderNumber,
       payment_method: input.paymentMethod,
+      notes: input.notes,
       client_id: input.clientId,
       total: input.total,
       customer: input.customer,

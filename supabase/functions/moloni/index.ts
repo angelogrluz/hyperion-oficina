@@ -361,12 +361,17 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
     return { error: `Falta escolher o método de pagamento para «${label}» em Definições › Integrações.` };
   }
   if (!lines.every((line) => Number(line.quantity ?? 0) > 0)) return { error: "Há linhas com quantidade 0. Corrige antes de faturar." };
-  const taxes = await moloniList(ready.token, "taxes/getAll", { company_id: String(row.moloni_company_id) });
-  if (!taxes.length) return { error: "A empresa do programa de faturação não tem taxas de IVA." };
+  const moloniCompanyKey = String(row.moloni_company_id);
   const fallbackMethod = chosenMethod || Object.values(map).find(Boolean) || "";
-  const customerId = await ensureCustomer(ready.token, String(row.moloni_company_id), { ...customer, nif }, fallbackMethod);
+  const reference = String(body.order_number ?? "").trim();
+  const [taxes, customerId, priorDoc] = await Promise.all([
+    cachedMeta(`taxes:${moloniCompanyKey}`, () => moloniList(ready.token, "taxes/getAll", { company_id: moloniCompanyKey })),
+    ensureCustomer(ready.token, moloniCompanyKey, { ...customer, nif }, fallbackMethod),
+    reference ? findPriorDocument(ready.token, moloniCompanyKey, kind, reference, nif) : Promise.resolve(null),
+  ]);
+  if (!taxes.length) return { error: "A empresa do programa de faturação não tem taxas de IVA." };
   // One catalogue article per line reference (MO, COMP.A.C, …) so the PDF shows the line's own reference.
-  const products = new LineProducts(ready.token, String(row.moloni_company_id), taxes, row);
+  const products = new LineProducts(ready.token, moloniCompanyKey, taxes, row);
   const today = new Date().toISOString().slice(0, 10);
   const params = new URLSearchParams();
   params.set("company_id", String(row.moloni_company_id));
@@ -379,8 +384,21 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   const demoAccount = isDemoCompany(row);
   // Always created as a draft first: the program's own total is checked against the obra before it becomes final.
   params.set("status", "0");
-  const lineProducts: Array<{ id: string; name: string; reference: string }> = [];
-  for (const line of lines) lineProducts.push(await products.idFor(String(line.ref ?? ""), String(line.kind ?? ""), String(line.description ?? "")));
+  const inflight = new Map<string, Promise<{ id: string; name: string; reference: string }>>();
+  const lineProducts = await Promise.all(
+    lines.map((line) => {
+      const refStr = String(line.ref ?? "");
+      const kindStr = String(line.kind ?? "");
+      const descStr = String(line.description ?? "");
+      const k = `${lineReference(refStr, kindStr)}\u0000${(lineText(descStr) || neutralProductName(lineReference(refStr, kindStr), kindStr)).toUpperCase()}`;
+      let p = inflight.get(k);
+      if (!p) {
+        p = products.idFor(refStr, kindStr, descStr);
+        inflight.set(k, p);
+      }
+      return p;
+    }),
+  );
   const sentPrices: number[] = [];
   lines.forEach((line, index) => {
     const rate = Number(line.vatRate ?? 23);
@@ -410,7 +428,10 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
     }
   });
   console.error("[prod] issue lines", JSON.stringify({ count: lines.length, netPrices: sentPrices, rates: lines.map((line) => Number(line.vatRate ?? 23)) }));
-  if (kind !== "orcamento" && body.payment_method) {
+  const explicitNotes = typeof body.notes === "string" ? body.notes.trim() : "";
+  if (explicitNotes) {
+    params.set("notes", explicitNotes);
+  } else if (kind !== "orcamento" && body.payment_method) {
     // An FT does not print its payment; the chosen method goes in the document notes so it shows on the PDF.
     params.set("notes", `Modo de pagamento: ${String(body.payment_method)}`);
   }
@@ -425,7 +446,6 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   const endpoint = kind === "orcamento" ? "estimates/insert" : row.issue_as === "fatura_recibo" && !creditSale ? "invoiceReceipts/insert" : "invoices/insert";
   // Idempotency: an earlier attempt may have created the document and then failed to save it here.
   // Look it up by our_reference (the obra number) before creating anything new.
-  const reference = String(body.order_number ?? "").trim();
   const total = Number(body.total ?? 0);
   const expected = expectedTotals(lines);
   if (Math.abs(expected.total - total) > 0.004) {
@@ -435,7 +455,7 @@ async function issue(admin: Admin, companyId: string, body: Record<string, unkno
   let documentId = "";
   let reused = false;
   if (reference) {
-    const prior = await findPriorDocument(ready.token, String(row.moloni_company_id), kind, reference, nif);
+    const prior = priorDoc;
     if (prior) {
       const sameTotal = Math.abs(Number(prior.net_value ?? 0) - total) <= 0.004;
       const draft = Number(prior.status ?? 0) === 0;
@@ -1458,6 +1478,16 @@ function escapeRegExp(value: string) {
 }
 
 const BLANK_SUMMARY = "\u00A0";
+const MOLONI_CACHE_TTL_MS = 5 * 60 * 1000;
+const metaCache = new Map<string, { at: number; value: unknown }>();
+
+async function cachedMeta<T>(key: string, loader: () => Promise<T>): Promise<T> {
+  const hit = metaCache.get(key);
+  if (hit && Date.now() - hit.at < MOLONI_CACHE_TTL_MS) return hit.value as T;
+  const value = await loader();
+  metaCache.set(key, { at: Date.now(), value });
+  return value;
+}
 
 function neutralProductName(reference: string, kind: string) {
   if (kind === "mao_de_obra" || reference === "MO") return "Mão de obra";
@@ -1635,6 +1665,7 @@ async function ensureProduct(admin: Admin, companyId: string, token: string, row
 }
 
 async function ensureCategory(token: string, moloniCompanyId: string) {
+  return cachedMeta(`cat:${moloniCompanyId}`, async () => {
   const list = await moloniList(token, "productCategories/getAll", { company_id: moloniCompanyId, parent_id: "0" });
   const pick = list.find((item) => /servi|oficina|geral/i.test(String(item.name ?? ""))) ?? list.find((item) => item.category_id);
   if (pick?.category_id) return String(pick.category_id);
@@ -1643,9 +1674,11 @@ async function ensureCategory(token: string, moloniCompanyId: string) {
   }));
   if (!created.category_id) throw new Error("O programa de faturação não devolveu a categoria de artigos criada.");
   return String(created.category_id);
+  });
 }
 
 async function ensureUnit(token: string, moloniCompanyId: string) {
+  return cachedMeta(`unit:${moloniCompanyId}`, async () => {
   const list = await moloniList(token, "measurementUnits/getAll", { company_id: moloniCompanyId });
   const pick = list.find((item) => /^(un|uni|unid|unidade)s?\.?$/i.test(String(item.short_name ?? "")) || /^unidade/i.test(String(item.name ?? "")))
     ?? list.find((item) => item.unit_id);
@@ -1653,6 +1686,7 @@ async function ensureUnit(token: string, moloniCompanyId: string) {
   const created = await moloniPost(token, "measurementUnits/insert", new URLSearchParams({ company_id: moloniCompanyId, name: "Unidade", short_name: "Un." }));
   if (!created.unit_id) throw new Error("O programa de faturação não devolveu a unidade de medida criada.");
   return String(created.unit_id);
+  });
 }
 
 async function requireToken(admin: Admin, companyId: string): Promise<{ token: string; data: Record<string, any> } | { error: string }> {

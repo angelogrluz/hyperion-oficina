@@ -82,7 +82,7 @@ export async function postPurchases(tx: Prisma.TransactionClient, lines: Incomin
         continue;
       }
       const ref = normalizeRef(line.ref);
-      const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref, description });
+      const oil = isOilArticle({ family: line.family, ref, description, isOil: line.isOil });
       if (isServiceArticle({ family: line.family })) {
         await tx.purchaseLine.create({
           data: {

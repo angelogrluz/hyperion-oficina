@@ -1,3 +1,5 @@
+import { isConsumableGroupEntry, type ConsumableGroupStockEntry } from "@/lib/consumable-groups";
+
 export type StockLink = {
   purchaseId: string;
   purchaseLineId: string;
@@ -24,12 +26,13 @@ export type StockArticle = {
 
 /** A confirmed entry stays on the line until its purchase is gone. A later save of the sheet must not drop it. */
 export function stockEntryToKeep(
-  incoming: StockLink | null | undefined,
-  previous: StockLink | null | undefined,
+  incoming: StockLink | ConsumableGroupStockEntry | null | undefined,
+  previous: StockLink | ConsumableGroupStockEntry | null | undefined,
   purchaseLines: Array<{ id: string }>,
   purchases: Array<{ id: string; voided?: boolean }>,
-): StockLink | null {
+): StockLink | ConsumableGroupStockEntry | null {
   if (incoming) return incoming;
+  if (isConsumableGroupEntry(previous)) return previous;
   if (!previous?.purchaseLineId || !previous.purchaseId) return null;
   const line = purchaseLines.some((item) => item.id === previous.purchaseLineId);
   const purchase = purchases.find((item) => item.id === previous.purchaseId);

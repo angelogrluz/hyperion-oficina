@@ -328,7 +328,7 @@ export function StockEntryDialog({
   const [ref, setRef] = useState(line.ref);
   const [quantity, setQuantity] = useState(entry ? String(entry.quantity).replace(".", ",") : line.quantity);
   const [invoice, setInvoice] = useState(entry?.invoiceNumber || memory?.invoiceNumber || "");
-  const [date, setDate] = useState(entry?.date || lisbonParts().iso);
+  const [date, setDate] = useState(entry?.date || memory?.date || lisbonParts().iso);
   const [cost, setCost] = useState(entry ? String(entry.cost).replace(".", ",") : line.unitCost);
   const [vat, setVat] = useState(entry ? String(entry.vatRate).replace(".", ",") : "23");
   const [supplierId, setSupplierId] = useState(initialSupplier);
@@ -404,7 +404,7 @@ export function StockEntryDialog({
       setError(result.error);
       return;
     }
-    writePurchaseMemory(remember ? { remember: true, supplierId, invoiceNumber: invoice.trim() } : null);
+    writePurchaseMemory(remember ? { remember: true, supplierId, invoiceNumber: invoice.trim(), date } : null);
     onClose();
   }
 
@@ -510,7 +510,7 @@ export function StockEntryDialog({
           </label>
           <label className="flex items-center gap-2 text-[16px] sm:col-span-2">
             <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
-            Lembrar fornecedor e nº fatura
+            Lembrar fornecedor, nº fatura e data
           </label>
         </div>
         {error ? <p className="text-sm text-red-700" role="alert">{error}</p> : null}

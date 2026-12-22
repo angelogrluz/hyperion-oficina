@@ -12,6 +12,8 @@ import { ensureConsumidorFinal, saveClient, saveSupplier, saveVehicle } from "@/
 import { moveSymptoms, readStockLinks, startNewSheetRequirements, writeStockLink, type CachedClient } from "@/lib/browser-cache";
 import { DRAFT_SYMPTOMS_ID } from "@/lib/symptom-drafts";
 import { moveDraftDeliveryPromise, startNewSheetDeliveryPromise } from "@/lib/delivery-promises";
+import { clearDraftInvoiceObservations, promoteDraftInvoiceObservations } from "@/lib/invoice-observations";
+import { consumableGroupUnitCost, isConsumableGroupEntry, isPurchaseStockLink, toConsumableGroupEntry, type ConsumableGroup, type LineStockMeta } from "@/lib/consumable-groups";
 import { controlClass, Field, Select } from "@/components/field";
 import { FolhaView } from "@/components/folha-view";
 import { ClientPicker } from "@/components/client-picker";
@@ -104,7 +106,7 @@ type Line = {
   note: string;
   articleId: string | null;
   ref: string;
-  stockEntry?: StockLink | null;
+  stockEntry?: LineStockMeta;
 };
 
 function num(value: number) {
@@ -138,7 +140,7 @@ function draftMatchesSaved(
     return line.kind === saved.kind && text(line.description) === text(saved.description) && text(line.ref) === text(saved.ref)
       && text(line.note) === text(saved.note) && sameNumber(line.quantity, saved.quantity) && sameNumber(line.unitPrice, saved.unitPrice)
       && sameNumber(line.unitCost, saved.unitCost) && sameNumber(line.discount, saved.discount) && sameNumber(line.vatRate, saved.vatRate)
-      && text(line.stockEntry?.purchaseLineId) === text(saved.stockEntry?.purchaseLineId);
+      && text(isPurchaseStockLink(line.stockEntry) ? line.stockEntry.purchaseLineId : isConsumableGroupEntry(line.stockEntry) ? line.stockEntry.groupId : "") === text(isPurchaseStockLink(saved.stockEntry) ? saved.stockEntry.purchaseLineId : isConsumableGroupEntry(saved.stockEntry) ? saved.stockEntry.groupId : "");
   });
 }
 
@@ -703,6 +705,7 @@ export function DocumentEditor({
     // (before, this only happened when the page changed, so a save that stayed on the sheet left them in the draft).
     if (!documentId && mode === "order") moveSymptoms(DRAFT_SYMPTOMS_ID, savedId);
     if (!documentId && mode === "order") moveDraftDeliveryPromise(savedId);
+    if (!documentId && mode === "order") promoteDraftInvoiceObservations(savedId);
     if (!documentId && options?.navigate !== false) {
       clearSheetDraft("nova");
       router.push(mode === "order" ? `/ordens/${savedId}` : `/orcamentos/${savedId}`);
@@ -1139,6 +1142,27 @@ export function DocumentEditor({
             setLines((current) => reorderSheetLines(current, dragKey, beforeKey));
           }}
           onAdd={addDraft}
+          onAddConsumableGroup={(group: ConsumableGroup) => {
+            const cost = consumableGroupUnitCost(group, articleList);
+            setLines((current) => [
+              ...current,
+              {
+                key: crypto.randomUUID(),
+                kind: "peca",
+                description: group.name,
+                quantity: "1",
+                unitPrice: num(group.fixedPrice),
+                unitCost: num(cost),
+                discount: "0",
+                vatRate: num(group.vatRate),
+                note: "",
+                articleId: null,
+                ref: group.ref || "CONS",
+                stockEntry: toConsumableGroupEntry(group),
+              },
+            ]);
+            setDirty(true);
+          }}
           onPlate={(value) => { touch(); setPlate(value); }}
           onBrand={(value) => { touch(); setBrand(value); }}
           onModel={(value) => { touch(); setModel(value); }}

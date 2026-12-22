@@ -58,6 +58,11 @@ function AppMenu({ pathname, totals, extra, onNavigate }: { pathname: string; to
       <Link href="/" className="block border-b border-white/10 px-4 py-4 [@media(max-height:820px)]:py-2" aria-label="Ir para o painel" data-testid="logo-inicio">
         {logo ? <img src={logo} alt={name} className="mx-auto max-h-14 w-full object-contain" /> : <p className="text-[18px] font-semibold leading-tight">{name}</p>}
       </Link>
+      {extra ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 text-[15px]" data-testid="obra-sidebar">
+          {extra}
+        </div>
+      ) : (
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3 [@media(max-height:820px)]:py-1.5" aria-label="Menu da gestão">
         <MenuLink href="/" label="Painel" active={pathname === "/"} onNavigate={onNavigate} />
         {showBilling ? (
@@ -91,8 +96,8 @@ function AppMenu({ pathname, totals, extra, onNavigate }: { pathname: string; to
         {allow("relatorios") ? <MenuLink href="/resultados" label="Análise financeira" active={active("/resultados")} onNavigate={onNavigate} /> : null}
         {(allow("config.empresa") || allow("config.precos") || allow("config.utilizadores")) ? <MenuLink href="/definicoes" label="Definições" active={active("/definicoes")} onNavigate={onNavigate} /> : null}
         {cloudUser?.platformAdmin ? <MenuLink href="/admin" label="Administração" active={false} onNavigate={onNavigate} /> : null}
-        {extra ? <div className="mt-4 border-t border-white/10 px-2 pt-3 text-[15px]">{extra}</div> : null}
       </nav>
+      )}
       <div className="border-t border-white/10 text-[15px] [@media(max-height:820px)]:grid [@media(max-height:820px)]:grid-cols-3 [@media(max-height:820px)]:text-[14px]">
         <div className="px-3 py-2 [@media(max-height:820px)]:px-2 [@media(max-height:820px)]:py-1">
           <p className="text-[13px] uppercase text-white/60 [@media(max-height:820px)]:text-[11px]">Por aprovar</p>

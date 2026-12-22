@@ -20,6 +20,7 @@ import { PlatformAdmin } from "@/components/platform-admin";
 import { BrandedLogin, Landing, PlatformScreen, RegisterPage, SlugFinder, useSignedInSlug } from "@/components/site-pages";
 import { getActiveSlug, OFFICE_ROLES, setActiveSlug, slugMatches, workshopPath } from "@/lib/workshop-slug";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { PurchaseGrid } from "@/components/purchase-grid";
 import { StockMovements } from "@/components/stock-movements";
 import { NifInput } from "@/components/nif-input";
@@ -545,7 +546,18 @@ function Articles() {
   if (!snap) return null;
   return (
     <div>
-      <PageHeader title="Inventário de Stock" />
+      <PageHeader
+        title="Inventário de Stock"
+        action={
+          <Link
+            href="/movimentos"
+            data-testid="btn-movimentos"
+            className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--line)] bg-white px-4 text-[16px] font-semibold text-[var(--ink)] hover:bg-[var(--mist)]"
+          >
+            Movimentos
+          </Link>
+        }
+      />
       <TableShell>
         <thead><tr><Th>Família</Th><Th>Descrição</Th><Th>Ref.</Th><Th className="text-right">Custo</Th><Th className="text-right">PVP</Th><Th className="text-right">Qtd</Th></tr></thead>
         <tbody>
@@ -610,16 +622,30 @@ function Movements() {
           clientName: order.clientId ? clients.get(order.clientId) ?? "" : "",
           plate: order.vehicleId ? vehicles.get(order.vehicleId) ?? "" : "",
         })),
-        lines: snap.lines.map((line) => ({
-          id: line.id,
-          orderId: line.orderId,
-          articleId: line.articleId,
-          ref: line.ref,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          position: line.position,
-          stockEntryPurchaseId: line.stockEntry?.purchaseId ?? null,
-        })),
+        lines: snap.lines.flatMap((line) => {
+          if (isConsumableGroupEntry(line.stockEntry)) {
+            return line.stockEntry.items.map((item, idx) => ({
+              id: `${line.id}:cg:${idx}`,
+              orderId: line.orderId,
+              articleId: item.articleId,
+              ref: item.ref,
+              quantity: round2(item.quantity * line.quantity),
+              unitPrice: 0,
+              position: line.position,
+              stockEntryPurchaseId: null,
+            }));
+          }
+          return [{
+            id: line.id,
+            orderId: line.orderId,
+            articleId: line.articleId,
+            ref: line.ref,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            position: line.position,
+            stockEntryPurchaseId: isPurchaseStockLink(line.stockEntry) ? line.stockEntry.purchaseId : null,
+          }];
+        }),
         creditReturns: creditNotesFromLogs(snap.invoiceLogs).flatMap((note) => note.lines.map((line) => ({
           id: `${note.id}-${line.lineId}`,
           orderId: note.orderId,
@@ -1322,6 +1348,12 @@ function AppRoutes() {
   if (path === "/admin" || path.startsWith("/admin/")) {
     const user = readCloudUser();
     return <PlatformScreen user={user}><PlatformAdmin /></PlatformScreen>;
+  }
+  if (isBareWorkshopPath(path)) {
+    const target = `${path}${location.search}${location.hash}`;
+    if (signedInSlug) return <Navigate to={`/${signedInSlug}${target}`} replace />;
+    rememberAfterLoginPath(target);
+    return <SlugFinder />;
   }
   const slug = path.split("/").filter(Boolean)[0] ?? "";
   if (!slug) return <Landing signedInSlug={signedInSlug} />;

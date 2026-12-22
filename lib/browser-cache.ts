@@ -103,6 +103,7 @@ export type PurchaseMemory = {
   remember: boolean;
   supplierId: string;
   invoiceNumber: string;
+  date?: string;
 };
 
 function readJson<T>(storage: Storage, key: string): T | null {

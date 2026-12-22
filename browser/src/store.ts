@@ -36,7 +36,10 @@ import { dateOnly, lisbonParts, zonedDateTime } from "@/lib/format";
 import type { StockArticle, StockEntryInput, StockLink } from "@/lib/stock-entry";
 import { buildInvoiceDraft } from "@/lib/invoice/draft";
 import { mockMoloniAdapter } from "@/lib/invoice/mock-moloni";
-import { assignDocumentNumber, cloudActive, cloudConfigured, currentStateRevision, loadCompanyState, RevisionConflict, saveCompanyState, setRemoteStateHandler } from "./cloud";
+import { assignDocumentNumber, cloudActive, cloudConfigured, currentStateRevision, loadCompanyState, RevisionConflict, saveCompanyState, saveCompanyStateDelta, setRemoteStateHandler } from "./cloud";
+import { buildStateDelta, hasStateDeltaChanges, type StateTables } from "@/lib/state-delta";
+import { isPurchaseStockLink, lineStockItems, type LineStockMeta } from "@/lib/consumable-groups";
+import { buildInvoiceNotes, readInvoiceObservations } from "@/lib/invoice-observations";
 import { mergeById } from "@/lib/snapshot-merge";
 import { nextObraNumber } from "@/lib/obra-number";
 import { buildInvoiceLines } from "@/lib/invoice-payload";
@@ -121,7 +124,7 @@ export type DocLine = {
   orderId: string | null;
   quoteId: string | null;
   position: number;
-  stockEntry?: StockLink | null;
+  stockEntry?: LineStockMeta;
 };
 
 export type Order = {
@@ -357,7 +360,15 @@ async function persistCloud(draft: Snapshot) {
   let current = draft;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      await saveCompanyState(snapshotPayload(current));
+      const fullPayload = snapshotPayload(current);
+      if (baseSnapshot) {
+        const delta = buildStateDelta(snapshotPayload(baseSnapshot) as unknown as StateTables, fullPayload as unknown as StateTables);
+        if (hasStateDeltaChanges(delta)) {
+          await saveCompanyStateDelta(delta, fullPayload);
+        }
+      } else {
+        await saveCompanyState(fullPayload);
+      }
       // `current` is never changed in place afterwards (every update works on its own copy), so no second deep copy.
       baseSnapshot = current;
       return current;
@@ -821,7 +832,7 @@ type IncomingLine = {
   internalNote?: string;
   articleId: string | null;
   ref?: string;
-  stockEntry?: StockLink | null;
+  stockEntry?: LineStockMeta;
 };
 
 function pushLines(snap: Snapshot, parent: { orderId?: string; quoteId?: string }, lines: IncomingLine[]) {
@@ -959,19 +970,25 @@ function linesWithConfirmedStock<T extends IncomingLine>(lines: T[], previous: D
   });
 }
 
-function stockTaken(snap: Snapshot, lines: Array<{ articleId: string | null; quantity: number; kind?: string; ref?: string }>) {
+function stockTaken(snap: Snapshot, lines: Array<{ articleId: string | null; quantity: number; kind?: string; ref?: string; stockEntry?: unknown }>) {
   const taken = new Map<string, number>();
   for (const line of lines) {
-    if (!line.articleId) continue;
-    const article = snap.articles.find((item) => item.id === line.articleId);
-    if (!article) continue;
-    if (!lineMovesStock({ kind: line.kind, articleId: line.articleId, family: article.family, ref: article.ref || line.ref })) continue;
-    taken.set(article.id, round2((taken.get(article.id) ?? 0) + line.quantity));
+    const items = lineStockItems(line);
+    for (const item of items) {
+      const article = snap.articles.find((a) => a.id === item.articleId);
+      if (!article) continue;
+      if (!lineMovesStock({ kind: line.articleId ? line.kind : "peca", articleId: item.articleId, family: article.family, ref: article.ref || line.ref })) continue;
+      taken.set(article.id, round2((taken.get(article.id) ?? 0) + item.quantity));
+    }
   }
   return taken;
 }
 
-function adjustOilStock(snap: Snapshot, before: Array<{ articleId: string | null; quantity: number }>, after: Array<{ articleId: string | null; quantity: number }>) {
+function adjustOilStock(
+  snap: Snapshot,
+  before: Array<{ articleId: string | null; quantity: number; kind?: string; ref?: string; stockEntry?: unknown }>,
+  after: Array<{ articleId: string | null; quantity: number; kind?: string; ref?: string; stockEntry?: unknown }>,
+) {
   const previous = stockTaken(snap, before);
   const next = stockTaken(snap, after);
   const touched: string[] = [];
@@ -1163,11 +1180,19 @@ export async function issueQuoteRecord(orderId: string) {
   try {
     const payload = moloniPayload(bundle, nextDocumentSequence(snap, year, "ORC"), year);
     const cloudUser = readCloudUser();
+    const obs = readInvoiceObservations(orderId);
+    const quoteNotes = buildInvoiceNotes({
+      includeVehicleData: obs.includeVehicleData,
+      vehicle: bundle.vehicle ? { plate: bundle.vehicle.plate, brand: bundle.vehicle.brand, model: bundle.vehicle.model, km: bundle.order.km || bundle.vehicle.km } : null,
+      customText: obs.customText,
+      isQuote: true,
+    });
     const remote = cloudUser?.companyId
       ? await issueCloudDocument({
         companyId: cloudUser.companyId,
         kind: "orcamento",
         orderId,
+        notes: quoteNotes || undefined,
         orderNumber: payload.orderNumber,
         total: payload.total,
         customer: payload.customer,
@@ -1233,6 +1258,14 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
     const cloudUser = readCloudUser();
     // The server reads the authorization from the synced settings: push this device's latest copy first.
     if (cloudUser?.companyId && isCreditPayment(paymentMethod)) await reconcileSettings();
+    const obs = readInvoiceObservations(orderId);
+    const invoiceNotes = buildInvoiceNotes({
+      includeVehicleData: obs.includeVehicleData,
+      vehicle: bundle.vehicle ? { plate: bundle.vehicle.plate, brand: bundle.vehicle.brand, model: bundle.vehicle.model, km: bundle.order.km || bundle.vehicle.km } : null,
+      customText: obs.customText,
+      paymentMethod,
+      isQuote: false,
+    });
     const remote = cloudUser?.companyId
       ? await issueCloudDocument({
         companyId: cloudUser.companyId,
@@ -1241,6 +1274,7 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
         orderId,
         orderNumber: payload.orderNumber,
         paymentMethod,
+        notes: invoiceNotes || undefined,
         total: payload.total,
         customer: payload.customer,
         lines: payload.lines,
@@ -1495,7 +1529,7 @@ export async function savePurchasesRecord(lines: PurchaseInput[]) {
             return;
           }
           const ref = normalizeRef(line.ref);
-          const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref, description });
+          const oil = isOilArticle({ family: line.family, ref, description, isOil: line.isOil });
           if (isServiceArticle({ family: line.family })) {
             snap.purchaseLines.push({
               id: uid(),
@@ -1743,7 +1777,7 @@ export async function commitStockEntryRecord(input: StockEntryInput) {
         date: input.date,
       };
       for (const doc of snap.lines) {
-        if (doc.id === input.lineId || doc.stockEntry?.purchaseLineId === purchaseLineId) {
+        if (doc.id === input.lineId || (isPurchaseStockLink(doc.stockEntry) && doc.stockEntry.purchaseLineId === purchaseLineId)) {
           doc.stockEntry = link;
           if (doc.kind === "peca") doc.articleId = article.id;
         }
@@ -1780,7 +1814,7 @@ export async function removeStockEntryRecord(purchaseLineId: string) {
       if (current) syncLastCost(snap, current.id);
       article = current ? viewArticle(current) : article;
       for (const doc of snap.lines) {
-        if (doc.stockEntry?.purchaseLineId === purchaseLineId) doc.stockEntry = null;
+        if (isPurchaseStockLink(doc.stockEntry) && doc.stockEntry.purchaseLineId === purchaseLineId) doc.stockEntry = null;
       }
     });
   } catch (error) {
@@ -2371,7 +2405,7 @@ function applyPurchases(snap: Snapshot, lines: PurchaseInput[]) {
         });
         return;
       }
-      const oil = Boolean(line.isOil) || isOilArticle({ family: line.family, ref, description });
+      const oil = isOilArticle({ family: line.family, ref, description, isOil: line.isOil });
       let article = snap.articles.find((item) => item.ref === ref);
       if (!article) {
         article = {

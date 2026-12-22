@@ -7,7 +7,9 @@ import { cloudActive } from "@/browser/src/cloud";
 import { assignTechnician, formatClock, readAssignments, readLogs, setWaiting, subscribeOps, technicianOf, waitingOf, WAITING_LABEL, workedMs, type Waiting } from "@/lib/workshop-ops";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { PackagePlus, Pencil, Plus, X } from "lucide-react";
+import { ArrowLeft, PackagePlus, Pencil, Plus, SlidersHorizontal, X } from "lucide-react";
+import { ConsumableGroupsDialog } from "@/components/consumable-groups-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ClientSearch } from "@/components/client-picker";
 import type { ClientSeed, SearchableVehicle } from "@/lib/client-search";
 import { WorkLogEditor } from "@/components/work-log-editor";
@@ -25,6 +27,8 @@ import { LINE_KINDS, lineKindLabel } from "@/lib/line-kinds";
 import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, priceFromMargin, round2, roundPrice } from "@/lib/domain";
 import { formatEUR } from "@/lib/format";
 import type { StockLink } from "@/lib/stock-entry";
+import { isConsumableGroupEntry, isPurchaseStockLink, readConsumableGroups, subscribeConsumableGroups, type ConsumableGroup, type LineStockMeta } from "@/lib/consumable-groups";
+import { buildInvoiceNotes, DRAFT_OBSERVATIONS_ID, formatVehicleObservationLine, readInvoiceObservations, subscribeInvoiceObservations, writeInvoiceObservations } from "@/lib/invoice-observations";
 import type { EditorArticle, EditorClient } from "@/components/document-editor";
 
 type SheetLine = {
@@ -39,7 +43,7 @@ type SheetLine = {
   note: string;
   articleId: string | null;
   ref: string;
-  stockEntry?: StockLink | null;
+  stockEntry?: LineStockMeta;
 };
 
 const EMPTY_DRAFT = { description: "", ref: "", quantity: "1", unitPrice: "", vatRate: "", kind: "" as "" | "mao_de_obra" | "peca" | "servico" | "servico_externo" };
@@ -137,6 +141,7 @@ export function FolhaView({
   onRemoveStock,
   vehicles,
   onClearVehicle,
+  onAddConsumableGroup,
 }: {
   documentId?: string;
   number?: string;
@@ -150,6 +155,7 @@ export function FolhaView({
   clients: EditorClient[];
   vehicles?: SearchableVehicle[];
   onClearVehicle?: () => void;
+  onAddConsumableGroup?: (group: ConsumableGroup) => void;
   clientId: string;
   consumidorFinal: boolean;
   onConsumidorFinal: (next: boolean) => void;
@@ -288,6 +294,15 @@ export function FolhaView({
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [newClientSeed, setNewClientSeed] = useState<ClientSeed | null>(null);
   const [stockKey, setStockKey] = useState<string | null>(null);
+  const consumableGroups = useSyncExternalStore(subscribeConsumableGroups, readConsumableGroups, readConsumableGroups);
+  const [consumablesOpen, setConsumablesOpen] = useState(false);
+  const [obsOpen, setObsOpen] = useState(false);
+  const [obsDraft, setObsDraft] = useState("");
+  const [obsTick, setObsTick] = useState(0);
+  useEffect(() => subscribeInvoiceObservations(() => setObsTick((n) => n + 1)), []);
+  const obsDocId = documentId || DRAFT_OBSERVATIONS_ID;
+  const invoiceObs = useMemo(() => readInvoiceObservations(obsDocId), [obsDocId, obsTick]);
+  const vehicleObsPreview = formatVehicleObservationLine({ plate, brand, model, km: parseDecimal(km) ?? 0 });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [lineEditMode, setLineEditMode] = useState(false);
   // Compact table unless the full one fits (needs a ≥ 1980 px window); it follows window resizes. «Todas as colunas» shows costs, margins and stock.
@@ -439,7 +454,15 @@ export function FolhaView({
   }, [onClient]);
   useLayoutEffect(() => {
     setSidebar(
-      <div className="grid gap-2 text-xs">
+      <div className="grid gap-2.5 text-[15px]">
+        <Link
+          href="/ordens"
+          data-testid="voltar-obras"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-2 text-[15px] font-semibold text-white/90 hover:bg-white/15"
+        >
+          <ArrowLeft className="size-4" />
+          Voltar às obras
+        </Link>
         <button
           type="button"
           data-testid="consumidor-final"
@@ -519,14 +542,53 @@ export function FolhaView({
         {showContacts ? <p>NIF {client?.nif || "—"}</p> : null}
         {showContacts ? <p className="text-white/90">{client?.address || "Sem morada"}</p> : null}
         {showContacts && (client?.postalCode || client?.city) ? <p>{[client.postalCode, client.city].filter(Boolean).join(" ")}</p> : null}
-        <p className="mt-2 text-[14px] tracking-wide text-white/70 uppercase">Notas</p>
-        <p>{client?.notes || "Sem notas do cliente."}</p>
-        <p className="mt-2 text-[14px] tracking-wide text-white/70 uppercase">Histórico notas</p>
-        <p>{notes || "Sem notas nesta obra."}</p>
+        <div className="mt-2 grid gap-2 border-t border-white/15 pt-3" data-testid="sidebar-observacoes">
+          <p className="text-[14px] font-semibold tracking-wide text-white/80 uppercase">Observações</p>
+          <button
+            type="button"
+            data-testid="toggle-dados-veiculo"
+            aria-pressed={invoiceObs.includeVehicleData}
+            disabled={locked}
+            onClick={() => writeInvoiceObservations(obsDocId, { ...invoiceObs, includeVehicleData: !invoiceObs.includeVehicleData })}
+            className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold transition ${invoiceObs.includeVehicleData ? "bg-[var(--glow)] text-white" : "border border-white/25 bg-white/5 text-white/75 hover:bg-white/10"} disabled:opacity-50`}
+          >
+            <span>Dados do veículo</span>
+            <span className="rounded bg-black/20 px-1.5 py-0.5 text-[12px] uppercase">{invoiceObs.includeVehicleData ? "Ativo" : "Off"}</span>
+          </button>
+          {invoiceObs.includeVehicleData ? (
+            <p data-testid="preview-dados-veiculo" className="rounded bg-white/10 px-2.5 py-1.5 text-[13px] leading-snug text-white/90">
+              {vehicleObsPreview || "Matrícula, marca/modelo e kms serão incluídos na fatura."}
+            </p>
+          ) : (
+            <p className="text-[13px] leading-snug text-white/60">
+              Os dados do veículo não serão inseridos na fatura.
+            </p>
+          )}
+          <button
+            type="button"
+            data-testid="btn-inserir-observacoes"
+            disabled={locked}
+            onClick={() => { setObsDraft(invoiceObs.customText); setObsOpen(true); }}
+            className="min-h-10 w-full rounded-lg border border-white/25 bg-white/10 px-3 py-2 text-left text-[15px] font-semibold text-white hover:bg-white/20 disabled:opacity-50"
+          >
+            Inserir observações
+          </button>
+          {invoiceObs.customText ? (
+            <p data-testid="preview-observacoes-extra" className="whitespace-pre-wrap rounded border border-white/15 bg-white/5 px-2.5 py-1.5 text-[13px] leading-snug text-white/90">
+              {invoiceObs.customText}
+            </p>
+          ) : null}
+        </div>
+        {client?.notes ? (
+          <>
+            <p className="mt-2 text-[14px] tracking-wide text-white/70 uppercase">Notas do cliente</p>
+            <p className="text-[14px] text-white/85">{client.notes}</p>
+          </>
+        ) : null}
       </div>,
     );
     return () => setSidebar(null);
-  }, [setSidebar, locked, clientId, clients, vehicles, consumidorFinal, client?.id, client?.name, client?.phone, client?.email, client?.nif, client?.address, client?.postalCode, client?.city, client?.notes, notes, showContacts]);
+  }, [setSidebar, locked, clientId, clients, vehicles, consumidorFinal, client?.id, client?.name, client?.phone, client?.email, client?.nif, client?.address, client?.postalCode, client?.city, client?.notes, notes, showContacts, invoiceObs.includeVehicleData, invoiceObs.customText, vehicleObsPreview, obsDocId]);
 
   const setHeader = useSetSheetHeader();
   const headerActions = useRef({ onDateIn, setPromiseQuote, setPromiseDelivery });
@@ -590,7 +652,7 @@ export function FolhaView({
     return { line, quantity, unitPrice, unitCost, amounts, family, margin, markup, lucro, stock };
   });
   const visible = tab === "Consumíveis"
-    ? computed.filter((row) => ["Óleo", "Filtros", "Eco Taxa"].includes(row.family))
+    ? computed.filter((row) => isConsumableGroupEntry(row.line.stockEntry) || ["Óleo", "Filtros", "Eco Taxa"].includes(row.family))
     : computed;
   const custo = round2(computed.reduce((sum, row) => sum + row.unitCost * row.quantity, 0));
   const pvp = round2(computed.reduce((sum, row) => sum + row.amounts.total, 0));
@@ -604,7 +666,7 @@ export function FolhaView({
   const base = round2(computed.reduce((sum, row) => sum + round2(row.amounts.base), 0));
   const beforePrice = 1 + (lineEditMode ? 1 : 0) + 2 + (wide ? 1 : 0) + 1 + (showCosts && wide ? 2 : 0) + 2 + (showCosts && wide ? 1 : 0);
   const totalCols = 1 + (lineEditMode ? 1 : 0) + 2 + (wide ? 1 : 0) + 1 + (showCosts && wide ? 2 : 0) + 2 + (showCosts ? (wide ? 5 : 3) : 0) + (wide ? 2 : 0) + 1;
-  const stockLine = lines.find((item) => item.key === stockKey && item.kind === "peca") ?? null;
+  const stockLine = lines.find((item) => item.key === stockKey && item.kind === "peca" && !isConsumableGroupEntry(item.stockEntry)) ?? null;
 
   function leaveLineEdit() {
     setLineEditMode(false);
@@ -723,6 +785,42 @@ export function FolhaView({
         ) : null}
         {tab === "Folha de obra" || tab === "Consumíveis" ? (
           <>
+            {tab === "Consumíveis" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eaeaf2] bg-[#f8fafc] px-3 py-2" data-testid="barra-consumiveis">
+                <div className="flex flex-wrap items-center gap-2">
+                  {consumableGroups.length > 0 ? (
+                    consumableGroups.map((group) => (
+                      <Button
+                        key={group.id}
+                        type="button"
+                        variant="outline"
+                        data-testid={`inserir-grupo-${group.id}`}
+                        disabled={locked || !onAddConsumableGroup}
+                        onClick={() => onAddConsumableGroup?.(group)}
+                        className="h-9 border-[var(--glow)] bg-white text-[15px] font-semibold text-[var(--charcoal)] hover:bg-[var(--mist)]"
+                      >
+                        <Plus className="mr-1 size-4 text-[var(--glow)]" />
+                        {group.name} ({formatEUR(group.fixedPrice)})
+                      </Button>
+                    ))
+                  ) : (
+                    <span className="text-[15px] text-[var(--steel)]">
+                      Sem grupos de consumíveis criados. Clica em «Editar consumíveis» para configurar grupos de artigos.
+                    </span>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  data-testid="editar-consumiveis"
+                  variant="outline"
+                  className="h-9 border-[var(--charcoal)] bg-white text-[15px] font-semibold text-[var(--charcoal)] hover:bg-[var(--mist)]"
+                  onClick={() => setConsumablesOpen(true)}
+                >
+                  <SlidersHorizontal className="mr-1.5 size-4" />
+                  Editar consumíveis
+                </Button>
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 px-2 py-1 text-[18px] text-[var(--charcoal)]">
               <span>Custo {formatEUR(custo)}</span>
               <span>PVP {formatEUR(pvp)}</span>
@@ -883,19 +981,31 @@ export function FolhaView({
                       {wide ? <td className="overflow-hidden border-b border-[#eaeaf2] px-0.5 text-center"><span className="inline-grid size-5 place-items-center rounded-full bg-[#6971f9] text-[12px] text-white">●</span></td> : null}
                       {wide ? <td className="overflow-hidden border-b border-[#eaeaf2] px-0.5 text-right tabular-nums">{row.stock}</td> : null}
                       <td className="overflow-hidden border-b border-[#eaeaf2] px-0 text-center">
-                        {row.line.kind === "peca" ? (
-                          <button
-                            type="button"
-                            data-testid="stock-entry"
-                            data-linked={row.line.stockEntry ? "true" : "false"}
-                            title={row.line.stockEntry ? row.line.stockEntry.invoiceNumber : "Dar entrada de stock"}
-                            aria-label={row.line.stockEntry ? `Entrada ${row.line.stockEntry.invoiceNumber}` : "Dar entrada de stock"}
-                            disabled={locked}
-                            onClick={() => setStockKey(row.line.key)}
-                            className={`inline-grid size-4 place-items-center rounded ${row.line.stockEntry ? "bg-[#1f8a4c] text-white" : "bg-[#e1e2e5] text-[var(--charcoal)] hover:bg-[#d7ebf8]"} disabled:opacity-40`}
+                        {row.line.kind === "peca" && !isConsumableGroupEntry(row.line.stockEntry) ? (
+                          (() => {
+                            const link = isPurchaseStockLink(row.line.stockEntry) ? row.line.stockEntry : null;
+                            return (
+                              <button
+                                type="button"
+                                data-testid="stock-entry"
+                                data-linked={link ? "true" : "false"}
+                                title={link ? link.invoiceNumber : "Dar entrada de stock"}
+                                aria-label={link ? `Entrada ${link.invoiceNumber}` : "Dar entrada de stock"}
+                                disabled={locked}
+                                onClick={() => setStockKey(row.line.key)}
+                                className={`inline-grid size-4 place-items-center rounded ${link ? "bg-[#1f8a4c] text-white" : "bg-[#e1e2e5] text-[var(--charcoal)] hover:bg-[#d7ebf8]"} disabled:opacity-40`}
+                              >
+                                <PackagePlus className="size-3" />
+                              </button>
+                            );
+                          })()
+                        ) : isConsumableGroupEntry(row.line.stockEntry) ? (
+                          <span
+                            title={`Grupo de consumíveis (${row.line.stockEntry.items.length} artigo(s) no stock, não discriminado na fatura): ${row.line.stockEntry.items.map((i) => `${i.quantity}× ${i.description || i.ref}`).join(", ")}`}
+                            className="inline-grid size-5 place-items-center rounded bg-[#e8f5e9] text-[11px] font-bold text-[#1f8a4c]"
                           >
-                            <PackagePlus className="size-3" />
-                          </button>
+                            G
+                          </span>
                         ) : null}
                       </td>
                     </tr>
@@ -1221,23 +1331,23 @@ export function FolhaView({
       ) : null}
       {stockLine ? (
         <StockEntryDialog
-          key={`${stockLine.key}:${stockLine.stockEntry?.purchaseLineId ?? "new"}`}
-          line={stockLine}
+          key={`${stockLine.key}:${isPurchaseStockLink(stockLine.stockEntry) ? stockLine.stockEntry.purchaseLineId : "new"}`}
+          line={{ ...stockLine, stockEntry: isPurchaseStockLink(stockLine.stockEntry) ? stockLine.stockEntry : null }}
           suppliers={suppliers}
           onClose={() => setStockKey(null)}
           onCreateSupplier={onCreateSupplier}
-          onRemove={() => onRemoveStock(stockLine.key, stockLine.stockEntry?.purchaseLineId ?? "")}
+          onRemove={() => onRemoveStock(stockLine.key, isPurchaseStockLink(stockLine.stockEntry) ? stockLine.stockEntry.purchaseLineId : "")}
           onSave={(input) => {
             const article = articles.find((item) => item.ref.toLocaleLowerCase("pt-PT") === input.ref.toLocaleLowerCase("pt-PT"))
               ?? articles.find((item) => item.id === stockLine.articleId);
-            const family = article?.family || (isOilArticle({ ref: input.ref, description: stockLine.description }) ? "Óleo" : "Produto");
+            const family = article?.family || "Produto";
             return onCommitStock({
               lineKey: stockLine.key,
               ref: input.ref,
               description: stockLine.description,
               family,
               margin: article?.marginPercent ?? defaultMargin({ family, ref: input.ref }),
-              purchaseLineId: stockLine.stockEntry?.purchaseLineId,
+              purchaseLineId: isPurchaseStockLink(stockLine.stockEntry) ? stockLine.stockEntry.purchaseLineId : undefined,
               quantity: input.quantity,
               supplierId: input.supplierId,
               invoiceNumber: input.invoiceNumber,
@@ -1248,6 +1358,55 @@ export function FolhaView({
           }}
         />
       ) : null}
+      <ConsumableGroupsDialog
+        open={consumablesOpen}
+        onOpenChange={setConsumablesOpen}
+        articles={articles}
+        onInsert={locked ? undefined : onAddConsumableGroup}
+      />
+      <Dialog open={obsOpen} onOpenChange={setObsOpen}>
+        <DialogContent className="sm:max-w-lg" data-testid="dialogo-observacoes-fatura">
+          <DialogHeader>
+            <DialogTitle className="text-[20px]">Observações da fatura</DialogTitle>
+            <DialogDescription className="text-[15px]">
+              Texto adicional a incluir nas observações da fatura emitida para esta obra.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Textarea
+              data-testid="input-observacoes-fatura"
+              value={obsDraft}
+              onChange={(event) => setObsDraft(event.target.value)}
+              placeholder="Escreve aqui observações adicionais para a fatura…"
+              className="min-h-28 text-[16px]"
+            />
+            <div className="rounded-lg bg-[var(--mist)] p-3 text-[14px]">
+              <p className="font-semibold text-[var(--charcoal)]">Pré-visualização na fatura:</p>
+              <p className="mt-1 whitespace-pre-wrap text-[var(--steel)]">
+                {buildInvoiceNotes({
+                  includeVehicleData: invoiceObs.includeVehicleData,
+                  vehicle: { plate, brand, model, km: parseDecimal(km) ?? 0 },
+                  customText: obsDraft,
+                }) || "Sem observações configuradas."}
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="h-10 text-[16px]" onClick={() => setObsOpen(false)}>Cancelar</Button>
+            <Button
+              type="button"
+              data-testid="guardar-observacoes-fatura"
+              className="h-10 bg-[var(--glow)] text-[16px] hover:bg-[var(--glow-deep)]"
+              onClick={() => {
+                writeInvoiceObservations(obsDocId, { ...invoiceObs, customText: obsDraft });
+                setObsOpen(false);
+              }}
+            >
+              Guardar observações
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

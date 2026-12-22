@@ -8,7 +8,7 @@ import { ProductMark } from "@/components/product-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { forgotOwnerPassword, lookupUsername, signInWithUsername } from "@/browser/src/staff-access";
-import { setActiveSlug, slugError, slugMatches, suggestSlug } from "@/lib/workshop-slug";
+import { consumeAfterLoginPath, setActiveSlug, slugError, slugMatches, suggestSlug } from "@/lib/workshop-slug";
 
 export function Landing({ signedInSlug }: { signedInSlug?: string | null }) {
   useEffect(() => {
@@ -282,7 +282,16 @@ export function BrandedLogin({ slug }: { slug: string }) {
                 return;
               }
               const tablet = user.companyStatus === "active" && (user.role === "tecnico" || user.role === "mecanico");
-              window.location.assign(tablet ? `/${slug}/oficina` : `/${slug}`);
+              const savedNext = consumeAfterLoginPath();
+              const currentRest = typeof window !== "undefined" && window.location.pathname.startsWith(`/${slug}/`)
+                ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+                : null;
+              const dest = tablet
+                ? `/${slug}/oficina`
+                : savedNext
+                  ? `/${slug}${savedNext}`
+                  : currentRest || `/${slug}`;
+              window.location.assign(dest);
             });
           }}
         >

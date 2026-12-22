@@ -5,6 +5,9 @@ import { billingLabel } from "@/lib/moloni/service";
 import { deepEqual, mergeSettings } from "@/lib/settings-merge";
 import { keepLocalDraftSymptoms } from "@/lib/symptom-drafts";
 import { keepLocalDraftPromise, withoutDraftPromise } from "@/lib/delivery-promises";
+import { keepLocalDraftObservations, withoutDraftObservations } from "@/lib/invoice-observations";
+import type { StateDeltaPayload } from "@/lib/state-delta";
+import type { LineStockMeta } from "@/lib/consumable-groups";
 import type { StockLink } from "@/lib/stock-entry";
 
 const env = (import.meta.env ?? {}) as ImportMetaEnv & { VITE_SUPABASE_URL?: string; VITE_SUPABASE_ANON_KEY?: string };
@@ -314,7 +317,7 @@ export function collectSettings() {
     workLogs: readJson(SETTING_KEYS.workLogs) ?? [],
     punches: readJson(SETTING_KEYS.punches) ?? [],
     // The unsaved-sheet entry stays on this device: it is not a real obra's list.
-    symptoms: withoutDraftPromise(keepLocalDraftSymptoms(readJson(SETTING_KEYS.symptoms) ?? {}, null)),
+    symptoms: withoutDraftObservations(withoutDraftPromise(keepLocalDraftSymptoms(readJson(SETTING_KEYS.symptoms) ?? {}, null))),
   };
 }
 
@@ -341,7 +344,7 @@ function blobFromRow(row: Record<string, unknown>): SettingsBlob {
     assignments: pick(row.assignments, []),
     workLogs: pick(row.work_logs, []),
     punches: pick(row.punches, []),
-    symptoms: withoutDraftPromise(keepLocalDraftSymptoms(pick(row.symptoms, {}), null)),
+    symptoms: withoutDraftObservations(withoutDraftPromise(keepLocalDraftSymptoms(pick(row.symptoms, {}), null))),
   } as SettingsBlob;
 }
 
@@ -361,7 +364,7 @@ function applyBlob(blob: SettingsBlob) {
     writeRaw(SETTING_KEYS.workLogs, blob.workLogs);
     writeRaw(SETTING_KEYS.punches, blob.punches);
     // Keep this device's own unsaved-sheet entry: the server never carries one.
-    writeRaw(SETTING_KEYS.symptoms, keepLocalDraftPromise(keepLocalDraftSymptoms(blob.symptoms, readJson(SETTING_KEYS.symptoms)), readJson(SETTING_KEYS.symptoms)));
+    writeRaw(SETTING_KEYS.symptoms, keepLocalDraftObservations(keepLocalDraftPromise(keepLocalDraftSymptoms(blob.symptoms, readJson(SETTING_KEYS.symptoms)), readJson(SETTING_KEYS.symptoms)), readJson(SETTING_KEYS.symptoms)));
   } finally {
     applyingRemote = false;
   }
@@ -570,6 +573,34 @@ export class RevisionConflict extends Error {
 }
 
 export function currentStateRevision() {
+  return stateRevision;
+}
+
+let deltaRpcAvailable = true;
+
+export async function saveCompanyStateDelta(delta: StateDeltaPayload, fullPayload: Record<string, unknown>) {
+  const db = supabase();
+  if (!db || !current) return stateRevision;
+  if (!deltaRpcAvailable || !revisionKnown) {
+    return saveCompanyState(fullPayload);
+  }
+  const body: StateDeltaPayload = { ...delta, baseRevision: stateRevision };
+  const { data, error } = await db.rpc("save_company_state_delta", { payload: body as never });
+  if (error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes("revision desatualizada")) throw new RevisionConflict();
+    if (msg.includes("could not find the function") || error.code === "PGRST202" || msg.includes("42883")) {
+      deltaRpcAvailable = false;
+      return saveCompanyState(fullPayload);
+    }
+    throw new Error(error.message);
+  }
+  const next = typeof data === "number" ? data : typeof data === "string" && /^\d+$/.test(data) ? Number(data) : null;
+  if (next != null) {
+    stateRevision = next;
+    revisionKnown = true;
+  }
+  notifyPeers();
   return stateRevision;
 }
 

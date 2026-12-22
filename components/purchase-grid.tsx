@@ -28,6 +28,7 @@ import { DOCUMENT_TYPES, FAMILIES, PAYMENT_METHODS } from "@/lib/labels";
 import { ecolubDefaults, purchaseTypeMovesStock, purchaseTypes } from "@/src/config";
 import { readPriceSettings } from "@/lib/price-settings";
 import { readCompanySettings } from "@/lib/company-settings";
+import { readPurchaseMemory, writePurchaseMemory } from "@/lib/browser-cache";
 
 export type GridArticle = {
   id: string;
@@ -97,7 +98,30 @@ export function PurchaseGrid({
 }) {
   const router = useRouter();
   const [supplierList, setSupplierList] = useState(suppliers);
-  const [lines, setLines] = useState<Line[]>(() => [blankLine(today)]);
+  const [rememberHeader, setRememberHeader] = useState<boolean>(() => Boolean(readPurchaseMemory()?.remember));
+  const [lines, setLines] = useState<Line[]>(() => {
+    const mem = readPurchaseMemory();
+    if (!mem?.remember) return [blankLine(today)];
+    return [blankLine(today, {
+      key: "mem",
+      date: mem.date || today,
+      supplierId: mem.supplierId,
+      documentType: "Fatura",
+      invoiceNumber: mem.invoiceNumber,
+      paymentMethod: "Transferência",
+      ref: "",
+      description: "",
+      quantity: "1",
+      cost: "",
+      vat: "23",
+      margin: "35",
+      family: "Produto",
+      tipologia: "produto",
+      articleId: null,
+      isOil: false,
+      isNew: false,
+    })];
+  });
   const catalog = articles;
   const [activeRef, setActiveRef] = useState<number | null>(null);
   const [highlight, setHighlight] = useState(0);
@@ -170,11 +194,11 @@ export function PurchaseGrid({
     setLines((current) => {
       const litres = current.reduce((sum, line) => {
         if (line.ref.toUpperCase() === ECOLUB_REF) return sum;
-        const oil = line.tipologia === "oleo" || line.isOil || isOilArticle({ family: line.family, ref: line.ref, description: line.description, isOil: line.isOil });
+        const oil = line.tipologia === "oleo";
         if (!oil) return sum;
         return sum + ecolubLitres({ description: line.description, ref: line.ref, quantity: parseDecimal(line.quantity) ?? 0 });
       }, 0);
-      const source = [...current].reverse().find((line) => line.ref.toUpperCase() !== ECOLUB_REF && (line.tipologia === "oleo" || line.isOil || isOilArticle({ family: line.family, ref: line.ref, description: line.description, isOil: line.isOil })));
+      const source = [...current].reverse().find((line) => line.ref.toUpperCase() !== ECOLUB_REF && line.tipologia === "oleo");
       const known = catalog.find((article) => article.ref === ECOLUB_REF);
       const header = inheritedPurchaseHeader(today, source);
       const eco: Line = {
@@ -225,7 +249,7 @@ export function PurchaseGrid({
   }
 
   function applyArticle(index: number, article: GridArticle) {
-    const oil = article.isOil || isOilArticle(article);
+    const oil = isOilArticle(article);
     patch(index, {
       ref: article.ref,
       description: article.description,
@@ -332,7 +356,19 @@ export function PurchaseGrid({
         return;
       }
       setError(null);
-      setLines([blankLine(today)]);
+      const last = lines[lines.length - 1];
+      if (rememberHeader && last) {
+        writePurchaseMemory({
+          remember: true,
+          supplierId: last.supplierId,
+          invoiceNumber: last.invoiceNumber.trim(),
+          date: last.date || today,
+        });
+        setLines([blankLine(today, last)]);
+      } else {
+        writePurchaseMemory(null);
+        setLines([blankLine(today)]);
+      }
       setOffer(null);
       toast.success(`Compra lançada. Stock e custo atualizados em ${result.articles} artigo(s).`);
       router.refresh();
@@ -349,9 +385,33 @@ export function PurchaseGrid({
         <p className="text-sm text-muted-foreground">
           Enter avança o campo. Enter na tipologia, ou + Linha, acrescenta outra linha. Só Produto e Óleo mexem no stock. A taxa ECOLUB acompanha os litros de óleo.
         </p>
-        <Button type="button" variant="outline" className="h-10" onClick={() => setSupplierOpen(true)}>
-          Novo fornecedor
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-[15px] font-medium" data-testid="lembrar-compra">
+            <input
+              type="checkbox"
+              checked={rememberHeader}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setRememberHeader(checked);
+                const first = lines[0];
+                if (checked && first && (first.supplierId || first.invoiceNumber.trim())) {
+                  writePurchaseMemory({
+                    remember: true,
+                    supplierId: first.supplierId,
+                    invoiceNumber: first.invoiceNumber.trim(),
+                    date: first.date || today,
+                  });
+                } else if (!checked) {
+                  writePurchaseMemory(null);
+                }
+              }}
+            />
+            Guardar fatura, fornecedor e data
+          </label>
+          <Button type="button" variant="outline" className="h-10" onClick={() => setSupplierOpen(true)}>
+            Novo fornecedor
+          </Button>
+        </div>
       </div>
 
       {lines.map((line, index) => {

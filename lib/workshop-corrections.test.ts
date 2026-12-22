@@ -24,10 +24,11 @@ const oilLine = {
   stockEntry: null,
 };
 
-test("óleos de família Produto com viscosidade levam ECOLUB; filtros e peças não", () => {
-  assert.equal(isOilArticle({ family: "Produto", ref: "TOTALINEOLL", description: oilLine.description, isOil: false }), true);
+test("só artigos de família Óleo/Lubrificante levam ECOLUB; peças com «óleo» na descrição não", () => {
+  assert.equal(isOilArticle({ family: "Óleo", ref: "TOTALINEOLL", description: oilLine.description, isOil: false }), true);
   assert.equal(isOilArticle({ family: "Óleo", ref: "OLEO-5W30" }), true);
-  assert.equal(isOilArticle({ family: "Produto", ref: "OLEO-5W40", description: "ÓLEO MOTOR 5W40 (L)" }), true);
+  assert.equal(isOilArticle({ family: "Lubrificante", ref: "LUB-5W40", description: "ÓLEO MOTOR 5W40 (L)" }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "BUJ-OL", description: "BUJÃO DE ÓLEO", isOil: true }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "FLT-OL", description: "FILTRO DE ÓLEO" }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "PST", description: "PASTILHAS DIANTEIRAS" }), false);
   assert.equal(isOilArticle({ family: "Serviço", ref: "SUBS.EMB", description: "SUBSTITUIÇÃO DO KIT DE EMBRAIAGEM" }), false);
