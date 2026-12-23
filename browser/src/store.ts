@@ -30,7 +30,7 @@ import { purchaseTypeMovesStock } from "@/src/config";
 import { issueMoloniInvoice, isCreditPayment, paidAtAfterInvoice, issueMoloniQuote, SHEET_PAYMENTS } from "@/lib/moloni/service";
 import { creditOfferedFor, readCreditStore } from "@/lib/client-credit";
 import { issueCloudCreditNote, issueCloudDocument } from "@/browser/src/moloni";
-import { CREDIT_NOTE_LABEL, CREDIT_NOTE_PROVIDER, creditableLines, creditNotesFromLogs, isCreditNoteLog, planCreditNote } from "@/lib/credit-notes";
+import { CREDIT_NOTE_LABEL, CREDIT_NOTE_PROVIDER, canIssueReplacementInvoice, creditableLines, creditNotesForInvoice, creditNotesFromLogs, isCreditNoteLog, planCreditNote, replacementOrderReference, stockToReapplyOnReplacement } from "@/lib/credit-notes";
 import { readCloudUser, reconcileSettings } from "@/browser/src/cloud";
 import { dateOnly, lisbonParts, zonedDateTime } from "@/lib/format";
 import type { StockArticle, StockEntryInput, StockLink } from "@/lib/stock-entry";
@@ -494,8 +494,14 @@ function stamp() {
 function rememberLoadedDocuments(loaded: { orders: Order[]; invoiceLogs: InvoiceLog[] }) {
   for (const order of loaded.orders) {
     if (order.invoiceExternalId) continue;
-    for (const log of loaded.invoiceLogs) {
-      if (log.orderId !== order.id || isCreditNoteLog(log)) continue;
+    const orderLogs = loaded.invoiceLogs.filter((log) => log.orderId === order.id && !isCreditNoteLog(log));
+    const ordered = order.invoiceNumber
+      ? [
+          ...orderLogs.filter((log) => log.documentNumber === order.invoiceNumber).reverse(),
+          ...orderLogs.filter((log) => log.documentNumber !== order.invoiceNumber).reverse(),
+        ]
+      : [...orderLogs].reverse();
+    for (const log of ordered) {
       try {
         const parsed = JSON.parse(log.responseJson) as { externalId?: string; documentId?: string };
         const id = parsed.externalId || parsed.documentId;
@@ -939,8 +945,9 @@ export async function saveOrderRecord(id: string | null, input: {
       }
       const current = snap.orders.find((order) => order.id === id);
       if (!current) throw new Error("Ordem não encontrada.");
-      if (current.status === "faturada") throw new Error("Uma ordem faturada não pode ser alterada.");
-      Object.assign(current, data);
+      const canReissue = canIssueReplacementInvoice(current, creditNotesFromLogs(snap.invoiceLogs, id));
+      if (current.status === "faturada" && !canReissue) throw new Error("Uma ordem faturada não pode ser alterada.");
+      Object.assign(current, current.status === "faturada" && canReissue ? { ...data, status: "faturada" } : data);
       if (current.quoteId && clientId) {
         const quote = snap.quotes.find((item) => item.id === current.quoteId);
         if (quote) {
@@ -1240,8 +1247,10 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
   if (!order) return { ok: false as const, error: "Ordem não encontrada." };
   const bundle = orderBundle(snap, orderId);
   if (!bundle) return { ok: false as const, error: "Ordem não encontrada." };
-  if (bundle.order.status === "faturada") return { ok: false as const, error: "Esta ordem já foi faturada." };
-  if (bundle.order.status !== "concluida") return { ok: false as const, error: "Só é possível faturar uma ordem concluída." };
+  const orderNotes = creditNotesFromLogs(snap.invoiceLogs, orderId);
+  const replacing = canIssueReplacementInvoice(bundle.order, orderNotes);
+  if (bundle.order.status === "faturada" && !replacing) return { ok: false as const, error: "Esta ordem já foi faturada." };
+  if (bundle.order.status !== "concluida" && !replacing) return { ok: false as const, error: "Só é possível faturar uma ordem concluída." };
   if (bundle.lines.length === 0) return { ok: false as const, error: "A ordem não tem linhas para faturar." };
   const limit = consumerLimitError(bundle.client, bundle.lines);
   if (limit) return { ok: false as const, error: limit };
@@ -1255,6 +1264,9 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
     // The connected invoicing program assigns the number itself; only claim an internal FT number
     // when there is no connected program (simulated invoice), and only after nothing else failed.
     const payload = moloniPayload(bundle, nextDocumentSequence(snap, year, "FT"), year);
+    const invoiceOrderNumber = replacing
+      ? replacementOrderReference(payload.orderNumber, snap.invoiceLogs, orderId, bundle.order.invoiceNumber)
+      : payload.orderNumber;
     const cloudUser = readCloudUser();
     // The server reads the authorization from the synced settings: push this device's latest copy first.
     if (cloudUser?.companyId && isCreditPayment(paymentMethod)) await reconcileSettings();
@@ -1272,7 +1284,7 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
         kind: "fatura",
         clientId: bundle.client.id,
         orderId,
-        orderNumber: payload.orderNumber,
+        orderNumber: invoiceOrderNumber,
         paymentMethod,
         notes: invoiceNotes || undefined,
         total: payload.total,
@@ -1283,7 +1295,7 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
     if (remote) issued = remote;
     else {
       const serverInvoice = await serverNumber("FT");
-      issued = await issueMoloniInvoice({ ...payload, sequence: serverInvoice ? 1 : payload.sequence, paymentMethod });
+      issued = await issueMoloniInvoice({ ...payload, orderNumber: invoiceOrderNumber, sequence: serverInvoice ? 1 : payload.sequence, paymentMethod });
       if (issued.simulated && serverInvoice) issued = { ...issued, documentNumber: serverInvoice };
     }
   } catch (error) {
@@ -1298,7 +1310,9 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
   try {
     await update((current) => {
       const saved = current.orders.find((item) => item.id === orderId);
-      if (!saved || saved.status !== "concluida") throw new Error("A ordem mudou de estado. Atualize a página.");
+      const currentNotes = creditNotesFromLogs(current.invoiceLogs, orderId);
+      const replacingNow = canIssueReplacementInvoice(saved, currentNotes);
+      if (!saved || (saved.status !== "concluida" && !replacingNow)) throw new Error("A ordem mudou de estado. Atualize a página.");
       warning = null;
       const clash = current.orders.find((item) => item.id !== orderId && item.invoiceNumber === issued.documentNumber);
       if (clash) {
@@ -1309,6 +1323,17 @@ export async function issueInvoiceRecord(orderId: string, paymentMethod = "Trans
           throw new Error(`O número ${issued.documentNumber} já está gravado na obra ${clash.number}. A fatura não foi gravada nesta obra; avisa o suporte antes de tentar outra vez.`);
         }
         warning = `Fatura gravada nesta obra, mas o número ${issued.documentNumber} também existe no histórico importado (obra ${clash.number}). Confirma no programa de faturação qual é a conta ligada.`;
+      }
+      if (replacingNow) {
+        const replacedNotes = creditNotesForInvoice(currentNotes, saved.invoiceNumber);
+        for (const item of stockToReapplyOnReplacement(replacedNotes)) {
+          const article = current.articles.find((a) => a.id === item.articleId);
+          if (!article || isServiceArticle(article)) continue;
+          article.stockQty = round2(article.stockQty - item.quantity);
+          article.updatedAt = stamp();
+        }
+        saved.paidAt = null;
+        saved.invoiceExternalId = null;
       }
       saved.status = "faturada";
       saved.invoiceNumber = issued.documentNumber;
@@ -1373,7 +1398,7 @@ export async function issueCreditNoteRecord(orderId: string, selection: Record<s
   if (!order.invoiceNumber) return { ok: false as const, error: "Esta obra ainda não tem fatura." };
   if (!cloudActive()) return { ok: false as const, error: "A nota de crédito só pode ser emitida com o programa de faturação ligado." };
   const companyId = readCloudUser()?.companyId ?? "";
-  const notes = creditNotesFromLogs(snap.invoiceLogs, orderId);
+  const notes = creditNotesForInvoice(creditNotesFromLogs(snap.invoiceLogs, orderId), order.invoiceNumber);
   const lines = creditableLines(creditSourceLines(snap, orderId), notes);
   const plan = planCreditNote(lines, selection, reason);
   if (!plan.ok) return plan;

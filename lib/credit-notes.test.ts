@@ -2,6 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CREDIT_NOTE_PROVIDER,
+  canIssueReplacementInvoice,
+  creditNotesForInvoice,
+  replacementOrderReference,
+  stockToReapplyOnReplacement,
   creditableLines,
   creditNotesForAnalysis,
   creditNotesFromLogs,
@@ -150,4 +154,69 @@ test("returned parts show as stock entries in Movimentos", () => {
   assert.equal(entry?.qtyIn, 1);
   assert.equal(ledger.movements.filter((row) => row.document.startsWith("Nota de crédito")).length, 1);
   assert.equal(ledger.movements.at(-1)?.balance, 1);
+});
+
+test("canIssueReplacementInvoice is true only when the active invoice has a credit note", () => {
+  const ncFirst = creditNotesFromLogs([
+    log("nc1", { number: "NC2026/7", externalId: "700", invoiceNumber: "FT2026/269", reason: "Erro nos dados da viatura", issuedAt: "2026-12-23T17:15:00Z", lines: [{ lineId: "l-comp", kind: "peca", quantity: 1, unitPrice: 100, vatRate: 23, articleId: "a-comp" }], total: 123 }),
+  ], "o1");
+  // Open or closed without invoice: never
+  assert.equal(canIssueReplacementInvoice({ status: "aberta", invoiceNumber: null }, []), false);
+  assert.equal(canIssueReplacementInvoice({ status: "concluida", invoiceNumber: null }, ncFirst), false);
+  // Normal invoiced obra with no credit note: never
+  assert.equal(canIssueReplacementInvoice({ status: "faturada", invoiceNumber: "FT2026/269" }, []), false);
+  // Invoiced obra whose active invoice was credited: true
+  assert.equal(canIssueReplacementInvoice({ status: "faturada", invoiceNumber: "FT2026/269" }, ncFirst), true);
+  // After replacement invoice FT2026/270 is issued: false (old NC belongs to FT2026/269)
+  assert.equal(canIssueReplacementInvoice({ status: "faturada", invoiceNumber: "FT2026/270" }, ncFirst), false);
+  assert.deepEqual(creditNotesForInvoice(ncFirst, "FT2026/270"), []);
+  // If FT2026/270 itself is later credited: true again
+  const ncSecond = creditNotesFromLogs([
+    log("nc1", { number: "NC2026/7", invoiceNumber: "FT2026/269", issuedAt: "2026-12-23T17:15:00Z", lines: [], total: 123 }),
+    log("nc2", { number: "NC2026/8", invoiceNumber: "FT2026/270", issuedAt: "2026-12-23T18:00:00Z", lines: [], total: 123 }),
+  ], "o1");
+  assert.equal(canIssueReplacementInvoice({ status: "faturada", invoiceNumber: "FT2026/270" }, ncSecond), true);
+});
+
+test("replacementOrderReference increments once per distinct prior invoice and ignores credit notes and duplicate cache logs", () => {
+  const logs = [
+    { orderId: "o1", providerId: "moloni", documentNumber: "FT2026/269" },
+    { orderId: "o1", providerId: "certificado", documentNumber: "FT2026/269" },
+    { orderId: "o1", providerId: CREDIT_NOTE_PROVIDER, documentNumber: "NC2026/7" },
+    { orderId: "o2", providerId: "moloni", documentNumber: "FT2026/999" },
+  ];
+  assert.equal(replacementOrderReference("2026/386", [], "o1", null), "2026/386");
+  assert.equal(replacementOrderReference("2026/386", logs, "o1", "FT2026/269"), "2026/386-2");
+  assert.equal(
+    replacementOrderReference("2026/386", [...logs, { orderId: "o1", providerId: "moloni", documentNumber: "FT2026/270" }], "o1", "FT2026/270"),
+    "2026/386-3",
+  );
+});
+
+test("stockToReapplyOnReplacement keeps final stock exact without double-deduction across edits and re-invoicing", () => {
+  const nc = creditNotesFromLogs([
+    log("nc1", {
+      number: "NC2026/7",
+      invoiceNumber: "FT2026/269",
+      issuedAt: "2026-12-23T17:15:00Z",
+      lines: [
+        { lineId: "l-mo", kind: "mao_de_obra", quantity: 6, unitPrice: 45, vatRate: 23, articleId: null },
+        { lineId: "l-comp", kind: "peca", quantity: 1, unitPrice: 85.43, vatRate: 23, articleId: "a-comp" },
+        { lineId: "l-oleo", kind: "peca", quantity: 5, unitPrice: 12.6, vatRate: 23, articleId: "a-oleo" },
+      ],
+      total: 681.99,
+    }),
+  ], "o1");
+  const reapply = stockToReapplyOnReplacement(nc);
+  assert.deepEqual(reapply, [
+    { articleId: "a-comp", quantity: 1 },
+    { articleId: "a-oleo", quantity: 5 },
+  ]);
+  // Scenario: start with 10 of a-comp -> original obra took 1 (9) -> NC returned 1 (10) -> edit qty 1->2 took delta 1 (9) -> replacement deducts reapply 1 (8 = 10 - 2)
+  const initialStock = 10;
+  const afterOriginal = initialStock - 1;
+  const afterCreditNote = afterOriginal + 1;
+  const afterEditTo2 = afterCreditNote - (2 - 1);
+  const afterReplacement = afterEditTo2 - reapply.find((x) => x.articleId === "a-comp")!.quantity;
+  assert.equal(afterReplacement, initialStock - 2);
 });

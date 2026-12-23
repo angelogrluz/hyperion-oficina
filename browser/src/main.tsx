@@ -56,7 +56,7 @@ import { currentUser, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { officialDocumentPdf, openDocumentUrl } from "@/browser/src/moloni";
 import { creditSourceLines, issueCreditNoteRecord, rememberOfficialDocument } from "@/browser/src/store";
 import { CreditNoteForm } from "@/components/credit-note-form";
-import { creditableLines, creditNotesFromLogs, type CreditNote } from "@/lib/credit-notes";
+import { canIssueReplacementInvoice, creditableLines, creditNotesForInvoice, creditNotesFromLogs, type CreditNote } from "@/lib/credit-notes";
 import { analysisDay, purchaseCountsForVat } from "@/lib/financial-analysis";
 import { can } from "@/lib/user-settings";
 import { readSession } from "./shims/auth";
@@ -358,16 +358,19 @@ function OrderScreen() {
   const order = snap.orders.find((item) => item.id === id);
   if (!order) return <p>Obra não encontrada.</p>;
   const catalog = editorCatalog(snap);
+  const orderNotes = creditNotesFromLogs(snap.invoiceLogs, order.id);
+  const canReissue = canIssueReplacementInvoice(order, orderNotes);
   return (
     <DocumentEditor
       // Remount only when the obra changes state (closed, invoiced), not after every autosave: a remount
       // per save redrew the whole sheet and could drop what was typed while the save was running.
-      key={`${order.id}:${order.status}:${order.invoiceNumber ?? ""}:${order.paidAt ?? ""}:${order.quoteNumber ?? ""}`}
+      key={`${order.id}:${order.status}:${order.invoiceNumber ?? ""}:${order.paidAt ?? ""}:${order.quoteNumber ?? ""}:${canReissue ? "reemitir" : "normal"}`}
       mode="order"
       documentId={order.id}
       number={order.number}
       savedStatus={order.status}
-      locked={order.status === "faturada"}
+      locked={order.status === "faturada" && !canReissue}
+      canReissue={canReissue}
       userName={currentUser()?.name || "Utilizador"}
       labourRate={catalog.labourRate}
       clients={catalog.clients}
@@ -383,7 +386,7 @@ function OrderScreen() {
       invoiceUrl={order.invoiceUrl ?? null}
       documentLookup={documentLookup(order)}
       creditNoteHref={order.invoiceNumber && documentLookup(order) ? `/ordens/${order.id}/nota-credito` : undefined}
-      creditNotes={creditNotesFromLogs(snap.invoiceLogs, order.id).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` }))}
+      creditNotes={orderNotes.map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` }))}
       initial={{
         clientId: order.clientId ?? "",
         vehicleId: order.vehicleId ?? "",
@@ -880,7 +883,7 @@ function CreditNoteScreen() {
   if (!snap || !id) return null;
   const order = snap.orders.find((item) => item.id === id);
   if (!order) return <p className="p-6 text-[18px]">Obra não encontrada.</p>;
-  const notes = creditNotesFromLogs(snap.invoiceLogs, order.id);
+  const notes = creditNotesForInvoice(creditNotesFromLogs(snap.invoiceLogs, order.id), order.invoiceNumber);
   const lines = creditableLines(creditSourceLines(snap, order.id), notes);
   const blockedReason = !order.invoiceNumber
     ? "Esta obra ainda não tem fatura."
@@ -1167,7 +1170,7 @@ function ClientScreen() {
     receiptReady: receiptCanBePrinted(order),
     onCredit: isCreditPayment(order.paymentMethod),
     plate: snap.vehicles.find((vehicle) => vehicle.id === order.vehicleId)?.plate ?? "",
-    creditNotes: creditNotesFromLogs(snap.invoiceLogs, order.id).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` })),
+    creditNotes: creditNotesForInvoice(creditNotesFromLogs(snap.invoiceLogs, order.id), order.invoiceNumber).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` })),
   }));
   const creditAuthorized = isCreditAuthorizedIn({ [CREDIT_CLIENTS_KEY]: JSON.parse(creditClients) }, client.id);
   const credit = {

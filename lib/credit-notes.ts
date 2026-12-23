@@ -207,6 +207,59 @@ export function stockReturns(lines: Array<{ kind: string; articleId: string | nu
   return [...back.entries()].map(([articleId, quantity]) => ({ articleId, quantity }));
 }
 
+/** Credit notes issued against a specific invoice number (used to check whether the active invoice was credited). */
+export function creditNotesForInvoice(notes: CreditNote[], invoiceNumber: string | null | undefined): CreditNote[] {
+  const target = (invoiceNumber ?? "").trim().toLowerCase();
+  if (!target) return [];
+  return notes.filter((note) => {
+    const num = (note.invoiceNumber ?? "").trim().toLowerCase();
+    return num ? num === target : true;
+  });
+}
+
+/**
+ * «Emitir nova fatura» is only available on an invoiced obra whose active invoice already has a credit note.
+ * Once a replacement invoice is issued, its new number has no credit note yet so the button disappears again.
+ */
+export function canIssueReplacementInvoice(
+  order: { status?: string | null; invoiceNumber?: string | null } | null | undefined,
+  notes: CreditNote[],
+): boolean {
+  if (!order || order.status !== "faturada" || !order.invoiceNumber?.trim()) return false;
+  return creditNotesForInvoice(notes, order.invoiceNumber).length > 0;
+}
+
+/**
+ * Distinct internal reference for each invoice issued on the same obra (e.g. «2026/386» -> «2026/386-2»).
+ * Prevents the invoicing backend's idempotency lookup from reusing the earlier credited invoice while keeping
+ * retries of the replacement attempt itself idempotent.
+ */
+export function replacementOrderReference(
+  orderNumber: string,
+  logs: Array<{ orderId: string; providerId?: string | null; documentNumber?: string | null }>,
+  orderId: string,
+  currentInvoiceNumber?: string | null,
+): string {
+  const prior = new Set<string>();
+  for (const log of logs) {
+    if (log.orderId !== orderId || isCreditNoteLog(log)) continue;
+    const num = (log.documentNumber ?? "").trim();
+    if (num) prior.add(num);
+  }
+  const current = (currentInvoiceNumber ?? "").trim();
+  if (current) prior.add(current);
+  if (prior.size === 0) return orderNumber;
+  return `${orderNumber}-${prior.size + 1}`;
+}
+
+/**
+ * Stock quantities that were returned when the replaced invoice's credit notes were issued.
+ * Deducting them once when the replacement invoice is saved keeps final stock equal to (initial - new lines).
+ */
+export function stockToReapplyOnReplacement(notesForReplacedInvoice: CreditNote[]) {
+  return stockReturns(notesForReplacedInvoice.flatMap((note) => note.lines));
+}
+
 /** Total still owed on an invoice once its credit notes are taken off (never below zero). */
 export function netInvoiceTotal(invoiceTotal: number, notes: Array<{ total: number }>) {
   return Math.max(0, round2(invoiceTotal - notes.reduce((sum, note) => sum + note.total, 0)));

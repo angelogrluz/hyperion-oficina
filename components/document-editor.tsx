@@ -220,6 +220,7 @@ export function DocumentEditor({
   number,
   savedStatus,
   locked,
+  canReissue = false,
   labourRate,
   clients,
   vehicles,
@@ -245,6 +246,8 @@ export function DocumentEditor({
   number?: string;
   savedStatus: string;
   locked: boolean;
+  /** True only when the active invoice already has a credit note, allowing edits and issuing a replacement invoice. */
+  canReissue?: boolean;
   labourRate: number;
   clients: EditorClient[];
   vehicles: EditorVehicle[];
@@ -1238,6 +1241,7 @@ export function DocumentEditor({
             });
           }}
           canInvoice={Boolean(documentId) && !locked && !invoice?.number && status !== "faturada" && savedStatus !== "faturada"}
+          canReissue={Boolean(documentId) && canReissue}
           invoiceHint={!documentId ? "Cria a obra para poder faturar." : lines.length === 0 ? "Adiciona linhas para poder faturar." : null}
           hasLines={lines.length > 0}
           billingNote={billingSummary(billing)}
@@ -1316,7 +1320,7 @@ export function DocumentEditor({
         <Dialog open={invoiceOpen} onOpenChange={(open) => setInvoiceOpen(open)}>
           <DialogContent className="sm:max-w-lg" data-testid="dialogo-faturar">
             <DialogHeader>
-              <DialogTitle>Faturar</DialogTitle>
+              <DialogTitle>{canReissue ? "Emitir nova fatura" : "Faturar"}</DialogTitle>
               <DialogDescription>
                 {billingMode === null
                   ? "A confirmar a ligação ao programa de faturação…"
@@ -1343,7 +1347,7 @@ export function DocumentEditor({
                 })()}
               </p>
             ) : null}
-            {status !== "concluida" ? <p className="text-sm text-[var(--muted-text)]">Ao emitir, o processo desta obra fica fechado.</p> : null}
+            {!canReissue && status !== "concluida" ? <p className="text-sm text-[var(--muted-text)]">Ao emitir, o processo desta obra fica fechado.</p> : null}
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
               Total a comunicar: {formatEUR(totals.total)} ({formatEUR(totals.base)} + IVA).
             </div>
@@ -1381,7 +1385,7 @@ export function DocumentEditor({
                   const key = invoiceKey;
                   const method = payment;
                   // Invoicing closes the process: save (and close) first when needed.
-                  const needsClose = status !== "concluida";
+                  const needsClose = !canReissue && status !== "concluida";
                   const needsSave = dirty || needsClose;
                   const fail = (message: string) => writeInvoiceDialog(key, { payment: method, error: message, busy: false });
                   // Checks that can fail run BEFORE the obra is closed, so a refused invoice never leaves it closed.
@@ -1456,7 +1460,7 @@ export function DocumentEditor({
                   })();
                 }}
               >
-                {invoiceBusy ? "A emitir…" : "Emitir fatura"}
+                {invoiceBusy ? "A emitir…" : canReissue ? "Emitir nova fatura" : "Emitir fatura"}
               </Button>
             </DialogFooter>
           </DialogContent>

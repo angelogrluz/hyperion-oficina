@@ -118,6 +118,7 @@ export function FolhaView({
   onInvoice,
   onQuote,
   canInvoice,
+  canReissue = false,
   invoiceHint,
   billingNote,
   clientVehicles,
@@ -221,6 +222,7 @@ export function FolhaView({
   onInvoice: () => void;
   onQuote: () => void;
   canInvoice: boolean;
+  canReissue?: boolean;
   invoiceHint?: string | null;
   hasLines?: boolean;
   billingNote?: string;
@@ -1185,8 +1187,9 @@ export function FolhaView({
               </button>
             ))}
           </div>
-          {allowClose ? <Button type="button" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={locked || pending} onClick={() => withDraft((props) => props.onSave("concluida"))}>Fechar Processo</Button> : null}
+          {allowClose && !canReissue ? <Button type="button" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={locked || pending} onClick={() => withDraft((props) => props.onSave("concluida"))}>Fechar Processo</Button> : null}
           {canInvoice && allowInvoice ? <Button type="button" data-testid="faturar" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={pending || Boolean(invoiceHint && !draftPending)} title={invoiceHint ?? undefined} onClick={() => withDraft((props) => props.onInvoice())}>Faturar</Button> : null}
+          {canReissue && allowInvoice ? <Button type="button" data-testid="emitir-nova-fatura" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={pending || (!hasLines && !draftPending)} title={!hasLines && !draftPending ? "Adiciona linhas para poder faturar." : undefined} onClick={() => withDraft((props) => props.onInvoice())}>Emitir nova fatura</Button> : null}
           {canInvoice && allowInvoice && invoiceHint && !draftPending ? <p data-testid="faturar-dica" className="text-[14px] text-[var(--muted-text)]">{invoiceHint}</p> : null}
           {onExternalInvoice && !invoiceNumber ? <Button type="button" data-testid="faturada-externa" variant="outline" className="h-10 border-[var(--line)] bg-white text-[15px] text-[var(--charcoal)]" disabled={pending} onClick={onExternalInvoice}>Marcar como faturada (externa)</Button> : null}
           {/* Prints the official PDF fetched from the invoicing account (never an internal copy). */}
