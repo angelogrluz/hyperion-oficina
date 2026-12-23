@@ -85,12 +85,17 @@ function articleText(input: { ref?: string | null; description?: string | null }
 }
 
 const OIL_FAMILIES = new Set(["oleo", "oleos", "lubrificante", "lubrificantes"]);
+/** Parts, services and non-lubricant fluids that may mention «óleo» or a wattage, but are never oil. */
+const NOT_OIL = /\b(BUJAO|BUJUAO|BUJOES|BOMBAS?|FILTROS?|FILTERS?|JUNTAS?|SENSORES?|SENSOR|INTERRUPTORES?|INTERRUPTOR|CARTERS?|TAMPAS?|TUBOS?|MANGUEIRAS?|ANEIS|ANEL|ANILHAS?|RADIADORES?|RADIADOR|PERMUTADORES?|PERMUTADOR|VARETAS?|CORREIAS?|CORPOS?|SUPORTES?|VALVULAS?|VEDANTES?|RETENTORES?|RETENTOR|MUDANCAS?|MUDANCA|SUBST\.?|TROCAS?|LAMPADAS?|COLAS?|MASSAS?|SPRAYS?|LIMPEZA|DESENGORDURANTES?|ADITIVOS?|ANTI[\s-]?CONGELANTES?|LAVA[\s-]?VIDROS|PASTILHAS?|DISCOS?|AMORTECEDORES?|VELAS?|MAXILAS?|ROLAMENTOS?|EMBRAIAGEM|EMBRAIAGENS|LIQUIDO\s+(?:DE\s+)?TRAVOES)\b/;
+/** SAE oil viscosity grades such as 0W20, 5W-30, 10W40, 75W80, 75W90, 80W90. */
+const SAE_VISCOSITY = /\b(?:0|5|10|15|20|25|75|80|85|90)\s*W\s*-?\s*(?:16|20|30|40|50|60|80|85|90|140)\b/;
+const EXPLICIT_OIL_TERM = /\b(LUBRIFICANTES?|ATF|DEXRON|MERCON)\b/;
 
 /**
- * Only articles in an oil/lubricant family («Óleo», «Óleos», «Lubrificante», «Lubrificantes»)
- * trigger ECOLUB. Never matches the bare word «óleo» in a description (e.g. «BUJÃO DE ÓLEO»,
- * «ANILHA BUJÃO ÓLEO», «BOMBA DE ÓLEO», «SENSOR NÍVEL ÓLEO»).
- * An explicit non-oil family overrides any legacy isOil: true flag saved by the previous rule.
+ * Oils that trigger ECOLUB, including imported cans stored under family «Produto» with isOil false
+ * (e.g. SAE viscosity grades, descriptions starting with «Óleo…», or explicit ATF/lubricant terms).
+ * Never matches ECOLUB itself, services, eco-tax families, or non-oil parts that mention «óleo»
+ * (e.g. «BUJÃO DE ÓLEO», «FILTRO DE ÓLEO», «BOMBA DE ÓLEO», «SENSOR NÍVEL ÓLEO», «CARTER DE ÓLEO»).
  */
 export function isOilArticle(input: {
   family?: string | null;
@@ -98,9 +103,25 @@ export function isOilArticle(input: {
   description?: string | null;
   isOil?: boolean;
 }) {
-  const family = stripDiacritics(input.family ?? "").toLowerCase().trim();
-  if (family) return OIL_FAMILIES.has(family);
-  return Boolean(input.isOil);
+  const ref = (input.ref ?? "").trim().toUpperCase();
+  if (ref === ECOLUB_REF) return false;
+  const family = stripDiacritics(input.family ?? "")
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (isServiceArticle({ family: input.family }) || family === "eco taxa" || family === "ecotaxa") {
+    return false;
+  }
+  const text = articleText(input);
+  if (NOT_OIL.test(text)) return false;
+  if (OIL_FAMILIES.has(family)) return true;
+  if (input.isOil) return true;
+  if (ref.startsWith("OLEO-") || ref.startsWith("OLEO_")) return true;
+  if (SAE_VISCOSITY.test(text)) return true;
+  const desc = stripDiacritics(input.description ?? "").toUpperCase().trim();
+  if (/^OLEOS?\b/.test(desc)) return true;
+  return EXPLICIT_OIL_TERM.test(text);
 }
 
 /** Labour and workshop services are not stock, whatever line kind the sheet stored. */
@@ -127,7 +148,7 @@ export function ecolubLitres(input: { description?: string | null; ref?: string 
   const qty = Number.isFinite(input.quantity) ? input.quantity : 0;
   if (!(qty > 0)) return 0;
   const text = articleText(input);
-  const packs = [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*L(?:ITROS?)?\b/g)];
+  const packs = [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*L(?:TS?|ITROS?)?\b/g)];
   const raw = packs.at(-1)?.[1];
   if (!raw) return round2(qty);
   const pack = Number(raw.replace(",", "."));

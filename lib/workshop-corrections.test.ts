@@ -24,15 +24,19 @@ const oilLine = {
   stockEntry: null,
 };
 
-test("só artigos de família Óleo/Lubrificante levam ECOLUB; peças com «óleo» na descrição não", () => {
-  assert.equal(isOilArticle({ family: "Óleo", ref: "TOTALINEOLL", description: oilLine.description, isOil: false }), true);
+test("óleos reais (mesmo em família Produto) levam ECOLUB; peças com «óleo» na descrição não", () => {
+  assert.equal(isOilArticle({ family: "Produto", ref: "OIL5W30", description: oilLine.description, isOil: false }), true);
   assert.equal(isOilArticle({ family: "Óleo", ref: "OLEO-5W30" }), true);
   assert.equal(isOilArticle({ family: "Lubrificante", ref: "LUB-5W40", description: "ÓLEO MOTOR 5W40 (L)" }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "ATF5L", description: "FLUIDO ATF CVT 5L", isOil: false }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "DIR1L", description: "Óleo Direcção Assistida", isOil: false }), true);
   assert.equal(isOilArticle({ family: "Produto", ref: "BUJ-OL", description: "BUJÃO DE ÓLEO", isOil: true }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "FLT-OL", description: "FILTRO DE ÓLEO" }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "PST", description: "PASTILHAS DIANTEIRAS" }), false);
-  assert.equal(isOilArticle({ family: "Serviço", ref: "SUBS.EMB", description: "SUBSTITUIÇÃO DO KIT DE EMBRAIAGEM" }), false);
+  assert.equal(isOilArticle({ family: "Serviço", ref: "MUD-OL", description: "Mudança de óleo" }), false);
+  assert.equal(isOilArticle({ family: "Eco Taxa", ref: "ECOLUB", description: "ECOLUB" }), false);
   assert.equal(ecolubLitres({ description: oilLine.description, ref: oilLine.ref, quantity: 1 }), 5);
+  assert.equal(ecolubLitres({ description: "ÓLEO MOTOR 5W30 5LT.", ref: "OIL5LT", quantity: 1 }), 5);
   assert.equal(ecolubLitres({ description: "ÓLEO MOTOR 5W30 (L)", ref: "OLEO-5W30", quantity: 4.5 }), 4.5);
 });
 

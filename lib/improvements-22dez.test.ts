@@ -194,17 +194,31 @@ test("purchase header inheritance preserves date, supplier and invoice number", 
   assert.equal(next.invoiceNumber, "FT 2026/991");
 });
 
-test("ECOLUB only triggers for Óleo/Lubrificante families, never for parts mentioning óleo", () => {
+test("ECOLUB triggers for real oils (including family Produto) and never for non-oil parts or services", () => {
   assert.equal(isOilArticle({ family: "Produto", ref: "BUJ-14", description: "BUJÃO DE ÓLEO" }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "BUJ-14", description: "BUJÃO DE ÓLEO", isOil: true }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "BUJ-C", description: "BUJUÃO DO CARTER DE ÓLEO" }), false);
   assert.equal(isOilArticle({ family: "Peça", ref: "AN-14", description: "ANILHA BUJÃO ÓLEO", isOil: true }), false);
   assert.equal(isOilArticle({ family: "Filtros", ref: "FLT-OL", description: "FILTRO DE ÓLEO", isOil: true }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "BMB-OL", description: "BOMBA DE ÓLEO" }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "SNS-OL", description: "SENSOR NÍVEL ÓLEO" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "INT-OL", description: "INTERRUPTOR DE PRESSÃO DE OLEO" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "CRT-OL", description: "CARTER DE ÓLEO DA CAIXA" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "12V5W", description: "LAMPADA 12V5W" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "DOT4", description: "LIQUIDO DE TRAVÕES DOT4" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "ANT-AZ", description: "ANTICONGELANTE AZUL" }), false);
+  assert.equal(isOilArticle({ family: "Serviço", ref: "MUD-OL", description: "Mudança de óleo" }), false);
+  assert.equal(isOilArticle({ family: "Serviço", ref: "SUB-OL", description: "Subst. Óleo da Caixa Velocidades" }), false);
+  assert.equal(isOilArticle({ family: "Eco Taxa", ref: "ECOLUB", description: "ECOLUB" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "M5W30", description: "ÓLEO DE MOTOR 5W30 5L" }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "G75W80", description: "ÓLEO DE TRANSMISSÃO 75W80" }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "ATF-CVT", description: "LIGHT & HEAVY DUTY ATF CVT 5L" }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "DIR-ASS", description: "Óleo Direcção Assistida" }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "CX-AUT", description: "ÓLEO PARA CAIXA DE VELOCIDADES AUTOMÁTICA" }), true);
   assert.equal(isOilArticle({ family: "Óleo", ref: "5W30", description: "ÓLEO MOTOR 5W30" }), true);
   assert.equal(isOilArticle({ family: "Óleos", ref: "5W40", description: "LUBRIFICANTE 5W40" }), true);
-  assert.equal(isOilArticle({ family: "Lubrificante", ref: "LUB1", description: "TOTAL QUARTZ 5L" }), true);
-  assert.equal(isOilArticle({ family: "Lubrificantes", ref: "LUB2", description: "CASTROL EDGE" }), true);
+  assert.equal(isOilArticle({ family: "Lubrificante", ref: "LUB1", description: "MARCA EXEMPLO 5L" }), true);
+  assert.equal(isOilArticle({ family: "Lubrificantes", ref: "LUB2", description: "MARCA EXEMPLO SYNTH" }), true);
 });
 
 test("browser/src/main.tsx imports all runtime helpers it calls", () => {
