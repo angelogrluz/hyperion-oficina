@@ -120,6 +120,7 @@ export function FolhaView({
   canInvoice,
   canReissue = false,
   invoiceHint,
+  hasLines = false,
   billingNote,
   clientVehicles,
   onPickVehicle,
