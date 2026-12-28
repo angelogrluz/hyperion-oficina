@@ -85,17 +85,10 @@ function articleText(input: { ref?: string | null; description?: string | null }
 }
 
 const OIL_FAMILIES = new Set(["oleo", "oleos", "lubrificante", "lubrificantes"]);
-/** Parts, services and non-lubricant fluids that may mention «óleo» or a wattage, but are never oil. */
-const NOT_OIL = /\b(BUJAO|BUJUAO|BUJOES|BOMBAS?|FILTROS?|FILTERS?|JUNTAS?|SENSORES?|SENSOR|INTERRUPTORES?|INTERRUPTOR|CARTERS?|TAMPAS?|TUBOS?|MANGUEIRAS?|ANEIS|ANEL|ANILHAS?|RADIADORES?|RADIADOR|PERMUTADORES?|PERMUTADOR|VARETAS?|CORREIAS?|CORPOS?|SUPORTES?|VALVULAS?|VEDANTES?|RETENTORES?|RETENTOR|MUDANCAS?|MUDANCA|SUBST\.?|TROCAS?|LAMPADAS?|COLAS?|MASSAS?|SPRAYS?|LIMPEZA|DESENGORDURANTES?|ADITIVOS?|ANTI[\s-]?CONGELANTES?|LAVA[\s-]?VIDROS|PASTILHAS?|DISCOS?|AMORTECEDORES?|VELAS?|MAXILAS?|ROLAMENTOS?|EMBRAIAGEM|EMBRAIAGENS|LIQUIDO\s+(?:DE\s+)?TRAVOES)\b/;
-/** SAE oil viscosity grades such as 0W20, 5W-30, 10W40, 75W80, 75W90, 80W90. */
-const SAE_VISCOSITY = /\b(?:0|5|10|15|20|25|75|80|85|90)\s*W\s*-?\s*(?:16|20|30|40|50|60|80|85|90|140)\b/;
-const EXPLICIT_OIL_TERM = /\b(LUBRIFICANTES?|ATF|DEXRON|MERCON)\b/;
 
 /**
- * Oils that trigger ECOLUB, including imported cans stored under family «Produto» with isOil false
- * (e.g. SAE viscosity grades, descriptions starting with «Óleo…», or explicit ATF/lubricant terms).
- * Never matches ECOLUB itself, services, eco-tax families, or non-oil parts that mention «óleo»
- * (e.g. «BUJÃO DE ÓLEO», «FILTRO DE ÓLEO», «BOMBA DE ÓLEO», «SENSOR NÍVEL ÓLEO», «CARTER DE ÓLEO»).
+ * ECOLUB triggers ONLY on articles in the «Óleo» family (normalized: oleo / oleos / lubrificante / lubrificantes).
+ * Never matches ECOLUB itself or any other family (Produto, Serviço, Outro, Eco Taxa, Filtros, etc.).
  */
 export function isOilArticle(input: {
   family?: string | null;
@@ -110,18 +103,7 @@ export function isOilArticle(input: {
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (isServiceArticle({ family: input.family }) || family === "eco taxa" || family === "ecotaxa") {
-    return false;
-  }
-  const text = articleText(input);
-  if (NOT_OIL.test(text)) return false;
-  if (OIL_FAMILIES.has(family)) return true;
-  if (input.isOil) return true;
-  if (ref.startsWith("OLEO-") || ref.startsWith("OLEO_")) return true;
-  if (SAE_VISCOSITY.test(text)) return true;
-  const desc = stripDiacritics(input.description ?? "").toUpperCase().trim();
-  if (/^OLEOS?\b/.test(desc)) return true;
-  return EXPLICIT_OIL_TERM.test(text);
+  return OIL_FAMILIES.has(family);
 }
 
 /** Labour and workshop services are not stock, whatever line kind the sheet stored. */

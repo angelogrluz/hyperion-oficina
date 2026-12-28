@@ -210,11 +210,10 @@ test("ECOLUB triggers for real oils (including family Produto) and never for non
   assert.equal(isOilArticle({ family: "Serviço", ref: "MUD-OL", description: "Mudança de óleo" }), false);
   assert.equal(isOilArticle({ family: "Serviço", ref: "SUB-OL", description: "Subst. Óleo da Caixa Velocidades" }), false);
   assert.equal(isOilArticle({ family: "Eco Taxa", ref: "ECOLUB", description: "ECOLUB" }), false);
-  assert.equal(isOilArticle({ family: "Produto", ref: "M5W30", description: "ÓLEO DE MOTOR 5W30 5L" }), true);
-  assert.equal(isOilArticle({ family: "Produto", ref: "G75W80", description: "ÓLEO DE TRANSMISSÃO 75W80" }), true);
-  assert.equal(isOilArticle({ family: "Produto", ref: "ATF-CVT", description: "LIGHT & HEAVY DUTY ATF CVT 5L" }), true);
-  assert.equal(isOilArticle({ family: "Produto", ref: "DIR-ASS", description: "Óleo Direcção Assistida" }), true);
-  assert.equal(isOilArticle({ family: "Produto", ref: "CX-AUT", description: "ÓLEO PARA CAIXA DE VELOCIDADES AUTOMÁTICA" }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "M5W30", description: "ÓLEO DE MOTOR 5W30 5L" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "G75W80", description: "ÓLEO DE TRANSMISSÃO 75W80" }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "ATF-CVT", description: "LIGHT & HEAVY DUTY ATF CVT 5L" }), false);
+  assert.equal(isOilArticle({ family: "Outro", ref: "DIR-ASS", description: "Óleo Direcção Assistida" }), false);
   assert.equal(isOilArticle({ family: "Óleo", ref: "5W30", description: "ÓLEO MOTOR 5W30" }), true);
   assert.equal(isOilArticle({ family: "Óleos", ref: "5W40", description: "LUBRIFICANTE 5W40" }), true);
   assert.equal(isOilArticle({ family: "Lubrificante", ref: "LUB1", description: "MARCA EXEMPLO 5L" }), true);

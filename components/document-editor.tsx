@@ -51,7 +51,8 @@ import { officialDocumentPdf, pdfTab } from "@/browser/src/moloni";
 import { readCloudUser } from "@/browser/src/cloud";
 import { guessLineKind } from "@/lib/line-kinds";
 import { billingSummary, refreshBillingState, useBillingState } from "@/browser/src/billing-status";
-import { rememberOfficialDocument } from "@/browser/src/store";
+import { rememberOfficialDocument, restoreOrderStockOnCancel } from "@/browser/src/store";
+import { CLOSE_REASONS, CLOSE_REASON_LABEL, canCancelOrder, orderClosesSnapshot, readOrderClose, setOrderClose, subscribeOrderCloses, type CloseReason } from "@/lib/order-close";
 
 export type EditorArticle = {
   id: string;
@@ -344,6 +345,14 @@ export function DocumentEditor({
   const [externalDate, setExternalDate] = useState("");
   const [externalError, setExternalError] = useState<string | null>(null);
   const [externalPending, setExternalPending] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeReason, setCloseReason] = useState<CloseReason>("finalizada");
+  const [closeNote, setCloseNote] = useState("");
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const [closePending, setClosePending] = useState(false);
+  const closesRaw = useSyncExternalStore(subscribeOrderCloses, orderClosesSnapshot, () => "{}");
+  const closeRecord = useMemo(() => (mode === "order" && documentId ? readOrderClose(documentId) : null), [mode, documentId, closesRaw]);
+  const isCancelledClose = Boolean(closeRecord?.reason === "cancelada" && status === "concluida");
   const [approval, setApproval] = useState<Approval>(normalizeApproval(draft?.approval ?? initial.approval, draft?.status ?? initial.status));
   const [approvalAt, setApprovalAt] = useState<string | null>(draft?.approvalAt ?? initial.approvalAt ?? null);
   const ecolubRate = useSyncExternalStore(subscribeEcolubRate, readEcolubRate, () => ecolubDefaults.rate);
@@ -1217,6 +1226,13 @@ export function DocumentEditor({
             });
           }}
           onSave={save}
+          closeRecord={closeRecord}
+          onCloseProcess={() => {
+            setCloseReason(closeRecord?.reason ?? "finalizada");
+            setCloseNote(closeRecord?.note ?? "");
+            setCloseError(null);
+            setCloseOpen(true);
+          }}
           approval={approval}
           approvalAt={approvalAt}
           onApproval={chooseApproval}
@@ -1240,7 +1256,7 @@ export function DocumentEditor({
               if (!documentId) router.push(`/ordens/${saved.id}`);
             });
           }}
-          canInvoice={Boolean(documentId) && !locked && !invoice?.number && status !== "faturada" && savedStatus !== "faturada"}
+          canInvoice={Boolean(documentId) && !locked && !isCancelledClose && !invoice?.number && status !== "faturada" && savedStatus !== "faturada"}
           canReissue={Boolean(documentId) && canReissue}
           invoiceHint={!documentId ? "Cria a obra para poder faturar." : lines.length === 0 ? "Adiciona linhas para poder faturar." : null}
           hasLines={lines.length > 0}
@@ -1461,6 +1477,120 @@ export function DocumentEditor({
                 }}
               >
                 {invoiceBusy ? "A emitir…" : canReissue ? "Emitir nova fatura" : "Emitir fatura"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={closeOpen} onOpenChange={(open) => { if (!closePending) setCloseOpen(open); }}>
+          <DialogContent className="sm:max-w-lg" data-testid="fechar-processo-modal">
+            <DialogHeader>
+              <DialogTitle className="text-[20px]">Fechar processo</DialogTitle>
+              <DialogDescription className="text-[15px]">
+                Escolhe o motivo do encerramento desta obra.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2.5 py-2">
+              {CLOSE_REASONS.map((opt) => {
+                const invoiced = Boolean(invoice?.number) || status === "faturada" || savedStatus === "faturada";
+                const disabled = opt.value === "cancelada" && !canCancelOrder({ invoiced });
+                const selected = closeReason === opt.value;
+                return (
+                  <label
+                    key={opt.value}
+                    data-testid={`fecho-motivo-${opt.value}`}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 text-[15px] transition ${disabled ? "cursor-not-allowed border-[#e5e7eb] bg-[#f9fafb] opacity-60" : selected ? "border-[var(--glow)] bg-[#f0f7ff]" : "border-[#e1e2e5] bg-white hover:bg-[var(--paper)]"}`}
+                  >
+                    <input
+                      type="radio"
+                      name="close-reason"
+                      value={opt.value}
+                      checked={selected}
+                      disabled={disabled || closePending}
+                      onChange={() => setCloseReason(opt.value)}
+                      className="mt-1 size-4 accent-[var(--glow)]"
+                    />
+                    <div className="grid gap-0.5">
+                      <span className="text-[16px] font-semibold text-[var(--ink)]">{opt.label}</span>
+                      <span className="text-[14px] text-[var(--muted-text)]">
+                        {disabled ? "Obras já faturadas não podem ser canceladas diretamente — emite uma nota de crédito." : opt.description}
+                      </span>
+                    </div>
+                  </label>
+                );
+              })}
+              <label className="mt-1 grid gap-1 text-[15px] font-medium text-[var(--charcoal)]">
+                Observação (opcional)
+                <Input
+                  data-testid="fecho-nota"
+                  value={closeNote}
+                  disabled={closePending}
+                  onChange={(e) => setCloseNote(e.target.value)}
+                  placeholder="Ex.: Obra duplicada da 2026/392 ou garantia de peça"
+                  className="h-10 text-[16px]"
+                />
+              </label>
+              {closeError ? <p className="text-[15px] font-medium text-red-700" role="alert">{closeError}</p> : null}
+            </div>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" className="h-10 text-[16px]" disabled={closePending} onClick={() => setCloseOpen(false)}>
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                data-testid="confirmar-fechar-processo"
+                className="h-10 bg-[var(--glow)] text-[16px] hover:bg-[var(--glow-deep)]"
+                disabled={closePending}
+                onClick={() => {
+                  const invoiced = Boolean(invoice?.number) || status === "faturada" || savedStatus === "faturada";
+                  if (closeReason === "cancelada" && !canCancelOrder({ invoiced })) {
+                    setCloseError("Uma obra já faturada não pode ser cancelada diretamente; emite uma nota de crédito.");
+                    return;
+                  }
+                  setCloseError(null);
+                  setClosePending(true);
+                  void (async () => {
+                    try {
+                      const saved = await flush({ statusOverride: "concluida", silent: true, navigate: false });
+                      if (!saved.ok) {
+                        setCloseError("Não foi possível fechar o processo. Verifica os campos da obra.");
+                        return;
+                      }
+                      let stockRestored = Boolean(closeRecord?.stockRestored);
+                      let restoredArticles = 0;
+                      if (closeReason === "cancelada" && !invoiced && !stockRestored) {
+                        const restored = await restoreOrderStockOnCancel(saved.id);
+                        if (!restored.ok) {
+                          setCloseError(restored.error);
+                          return;
+                        }
+                        stockRestored = true;
+                        restoredArticles = restored.restoredArticles;
+                        if (restoredArticles > 0) {
+                          setArticleList((current) =>
+                            current.map((article) =>
+                              restored.stock[article.id] == null ? article : { ...article, stockQty: restored.stock[article.id] },
+                            ),
+                          );
+                        }
+                      }
+                      setOrderClose(saved.id, {
+                        reason: closeReason,
+                        note: closeNote.trim() || undefined,
+                        closedAt: new Date().toISOString(),
+                        stockRestored,
+                      });
+                      setCloseOpen(false);
+                      toast.success(
+                        restoredArticles > 0
+                          ? `Processo fechado — ${CLOSE_REASON_LABEL[closeReason]} (stock reposto em ${restoredArticles} ${restoredArticles === 1 ? "artigo" : "artigos"}).`: `Processo fechado — ${CLOSE_REASON_LABEL[closeReason]}.`,
+                      );
+                    } finally {
+                      setClosePending(false);
+                    }
+                  })();
+                }}
+              >
+                {closePending ? "A fechar…" : "Confirmar fecho"}
               </Button>
             </DialogFooter>
           </DialogContent>

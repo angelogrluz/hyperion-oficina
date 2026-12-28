@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Clock3, Lock, Package, Route, ShieldCheck, UserRound } from "lucide-react";
 import { visibleSections, type BoardSection } from "@/lib/home-board";
+import { APPROVAL_COLOR, APPROVAL_LABEL, type Approval } from "@/lib/approval";
+import { CLOSE_REASON_LABEL, CLOSE_REASON_STYLE, type CloseReason } from "@/lib/order-close";
 import { formatEUR } from "@/lib/format";
 
 export type HomeRow = {
@@ -18,6 +20,10 @@ export type HomeRow = {
   plate?: string;
   /** «Teste de estrada»: name of the person the road test is assigned to. */
   assignee?: string;
+  /** Approval state underlined on the card in green / yellow / red. */
+  approval?: Approval;
+  /** Optional close reason shown on closed cards. */
+  closeReason?: CloseReason;
 };
 
 function SectionIcon({ section }: { section: BoardSection<HomeRow> }) {
@@ -41,8 +47,15 @@ function toneOf(section: BoardSection<HomeRow>) {
 
 function ObraSquare({ row }: { row: HomeRow }) {
   const router = useRouter();
+  const approvalClass = row.approval ? APPROVAL_COLOR[row.approval].cardClass : "";
   return (
-    <li data-testid="quadrado-obra" className="oq-card" onClick={() => router.push(row.href)}>
+    <li
+      data-testid="quadrado-obra"
+      data-approval={row.approval ?? undefined}
+      title={row.approval ? APPROVAL_LABEL[row.approval] : undefined}
+      className={`oq-card ${approvalClass}`.trim()}
+      onClick={() => router.push(row.href)}
+    >
       <div className="oq-plate-row">
         <Link href={row.href} className={`oq-plate-text${row.plate ? "" : " oq-plate-empty"}`} onClick={(event) => event.stopPropagation()}>{row.plate || "Sem matrícula"}</Link>
       </div>
@@ -52,6 +65,11 @@ function ObraSquare({ row }: { row: HomeRow }) {
       </div>
       <p className="oq-client">{row.client || "Consumidor final"}</p>
       {row.assignee ? <p data-testid="obra-responsavel" className="oq-client font-semibold">{row.assignee}</p> : null}
+      {row.closeReason ? (
+        <span data-testid="card-close-reason" className={`mt-0.5 inline-flex w-fit rounded px-1.5 py-0.5 text-[12px] font-semibold ${CLOSE_REASON_STYLE[row.closeReason]}`}>
+          {CLOSE_REASON_LABEL[row.closeReason]}
+        </span>
+      ) : null}
       <p className="oq-value tabular-nums">{formatEUR(row.total)}<span className="oq-vat"> c/IVA</span></p>
     </li>
   );
@@ -65,7 +83,6 @@ function ObraSquare({ row }: { row: HomeRow }) {
  * values line up exactly.
  */
 export function HomeBoard({ sections }: { sections: Array<BoardSection<HomeRow>> }) {
-  const router = useRouter();
   const shown = visibleSections(sections);
   if (shown.length === 0) return <p className="op-empty" data-testid="quadro-obras">Nenhuma obra em curso.</p>;
   return (

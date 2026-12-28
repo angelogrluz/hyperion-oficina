@@ -212,11 +212,14 @@ function Home() {
   const [filter, setFilter] = useState<Approval | "todas">("todas");
   const assignments = useSyncExternalStore(subscribeOps, readAssignments, readAssignments);
   const users = useSyncExternalStore(subscribeAccess, readUsers, readUsers);
+  const closesRaw = useSyncExternalStore(subscribeOrderCloses, orderClosesSnapshot, orderClosesSnapshot);
+  const orderCloses = useMemo(() => readOrderCloses(), [closesRaw]);
   if (!snap) return null;
   const technicians = users.filter((user) => user.active && user.technician).map((user) => ({ id: user.id, name: user.name }));
   const position = new Map(assignments.map((item) => [item.orderId, item.position]));
   const rows = snap.orders
     .filter((order) => order.status !== "faturada")
+    .filter((order) => !(order.status === "concluida" && hidesFromHomeBoard(orderCloses[order.id])))
     .filter((order) => filter === "todas" || normalizeApproval(order.approval, order.status) === filter)
     .sort((a, b) => (position.get(a.id) ?? 9999) - (position.get(b.id) ?? 9999) || a.dateIn.localeCompare(b.dateIn) || a.number.localeCompare(b.number, "pt", { numeric: true }))
     .map((order): HomeRow => {
@@ -232,6 +235,8 @@ function Home() {
         total: orderTotal(snap.lines.filter((line) => line.orderId === order.id)),
         plate: vehicle?.plate ?? "",
         assignee: roadTestAssignee(assignments, users, order.id),
+        approval: normalizeApproval(order.approval, order.status),
+        closeReason: order.status === "concluida" ? orderCloses[order.id]?.reason : undefined,
       };
     });
   const sections = buildBoard(rows, assignments, technicians);
@@ -441,6 +446,8 @@ function NewOrder() {
 
 function Orders() {
   const snap = useSnap();
+  const closesRaw = useSyncExternalStore(subscribeOrderCloses, orderClosesSnapshot, orderClosesSnapshot);
+  const orderCloses = useMemo(() => readOrderCloses(), [closesRaw]);
   if (!snap) return null;
   const rows = [...snap.orders]
     .sort((a, b) => newestFirst(a.dateIn, b.dateIn, a.invoiceNumber || a.number, b.invoiceNumber || b.number))
@@ -448,6 +455,7 @@ function Orders() {
       const client = snap.clients.find((item) => item.id === order.clientId);
       const vehicle = snap.vehicles.find((item) => item.id === order.vehicleId);
       const lines = snap.lines.filter((line) => line.orderId === order.id);
+      const closeRec = order.status === "concluida" ? orderCloses[order.id] : undefined;
       return {
         id: order.id,
         href: `/ordens/${order.id}`,
@@ -457,7 +465,7 @@ function Orders() {
         plate: vehicle?.plate ?? "",
         vehicle: vehicle ? `${vehicle.brand} ${vehicle.model}`.trim() : "",
         client: client?.name ?? "Sem cliente",
-        status: orderStatusLabel(order.status),
+        status: closeRec ? `${orderStatusLabel(order.status)} · ${CLOSE_REASON_LABEL[closeRec.reason]}` : orderStatusLabel(order.status),
         total: orderTotal(lines),
       };
     });

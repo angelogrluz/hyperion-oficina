@@ -333,3 +333,8 @@ aside.no-print .bg-\[var\(--glow-deep\)\] { border-radius: 12px; margin: 3px; }
 /* Room under the board so the pinned «Nova obra» never covers a card's value. */
 .oq-board { padding-bottom: 96px; }
 
+
+/* Approval underline on Painel obra cards: Amarelo (Por aprovar), Verde (Aprovado), Vermelho (Não aprovado). */
+.oq-approval-aguarda { border-bottom: 5px solid #f5a524; }
+.oq-approval-aprovado { border-bottom: 5px solid #1f9d55; }
+.oq-approval-recusado { border-bottom: 5px solid #d64545; }

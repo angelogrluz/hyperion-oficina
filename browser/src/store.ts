@@ -1011,6 +1011,40 @@ function adjustOilStock(
   return touched;
 }
 
+/**
+ * Restores stock previously deducted by an un-invoiced order's lines when the order is closed as «Cancelar obra».
+ * Callers must guard with closeRecord.stockRestored so stock is never restored twice.
+ */
+export async function restoreOrderStockOnCancel(orderId: string): Promise<
+  { ok: true; stock: Record<string, number>; restoredArticles: number } | { ok: false; error: string }
+> {
+  const stock: Record<string, number> = {};
+  let restoredArticles = 0;
+  try {
+    await update((snap) => {
+      const order = snap.orders.find((item) => item.id === orderId);
+      if (!order) throw new Error("Obra não encontrada.");
+      if (order.invoiceNumber || order.status === "faturada") {
+        throw new Error("Uma obra já faturada não pode ser cancelada; emite uma nota de crédito.");
+      }
+      const orderLines = snap.lines.filter((line) => line.orderId === orderId);
+      const taken = stockTaken(snap, orderLines);
+      for (const [articleId, qty] of taken.entries()) {
+        if (!(qty > 0)) continue;
+        const article = snap.articles.find((item) => item.id === articleId);
+        if (!article) continue;
+        article.stockQty = round2(article.stockQty + qty);
+        article.updatedAt = stamp();
+        stock[articleId] = article.stockQty;
+        restoredArticles += 1;
+      }
+    });
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Não foi possível repor o stock." };
+  }
+  return { ok: true, stock, restoredArticles };
+}
+
 export async function saveQuoteRecord(id: string | null, input: {
   clientId: string;
   vehicleId: string;

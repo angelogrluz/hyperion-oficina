@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore, type PointerEvent as ReactPo
 import { AjudaChat, CaseForm } from "@/components/ajuda-chat";
 import { ProductBackButton } from "@/components/product-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { VacationMap } from "@/components/vacation-map";
 import { readTheme, subscribeTheme } from "@/lib/theme";
 import { pinMatches, readUsers, subscribeAccess } from "@/lib/user-settings";
 import { readSession } from "@/browser/src/shims/auth";
@@ -68,6 +69,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   // Obra whose «Avaria / Solução» the technician is asked for, right after «Terminar».
   const [caseFor, setCaseFor] = useState("");
   const [confirmDone, setConfirmDone] = useState(false);
+  const [adminTab, setAdminTab] = useState<"equipa" | "ferias">("equipa");
   const [doneMsg, setDoneMsg] = useState("");
   const [touched, setTouched] = useState(Date.now());
   const [now, setNow] = useState(Date.now());
@@ -143,14 +145,42 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
           <button type="button" data-testid="picar-ponto" className="h-16 min-w-72 rounded-2xl bg-[var(--charcoal)] px-8 ring-1 ring-[var(--line)] text-[28px] font-semibold text-white" onClick={() => { setPonto(""); setPontoMsg(""); setPinFor("ponto"); }}>Picar o ponto</button>
         </div>
       )}
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="w-52">{admin ? <h1 className="text-[28px] font-semibold">Técnicos</h1> : <ProductBackButton workshopLogo onBeforeBack={() => { if (orderId) { setOrderId(""); setChat(false); setCaseFor(""); return true; } if (techId) { setTechId(""); setChat(false); setCaseFor(""); return true; } return Boolean(readSession()?.role === "mecanico"); }} />}</div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4">
+          {admin ? <h1 className="text-[28px] font-semibold">Técnicos</h1> : <div className="w-52"><ProductBackButton workshopLogo onBeforeBack={() => { if (orderId) { setOrderId(""); setChat(false); setCaseFor(""); return true; } if (techId) { setTechId(""); setChat(false); setCaseFor(""); return true; } return Boolean(readSession()?.role === "mecanico"); }} /></div>}
+          {admin ? (
+            <div className="flex items-center gap-2" role="tablist" aria-label="Secções de Técnicos">
+              <button
+                type="button"
+                role="tab"
+                data-testid="tab-equipa"
+                aria-selected={adminTab === "equipa"}
+                onClick={() => setAdminTab("equipa")}
+                className={`h-10 rounded-full px-4 text-[16px] font-semibold transition ${adminTab === "equipa" ? "bg-[var(--charcoal)] text-white" : "bg-white text-[var(--charcoal)] ring-1 ring-[#d8dce2] hover:bg-[var(--mist)]"}`}
+              >
+                Equipa e obras
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-testid="tab-mapa-ferias"
+                aria-selected={adminTab === "ferias"}
+                onClick={() => { setAdminTab("ferias"); setTechId(""); setOrderId(""); }}
+                className={`h-10 rounded-full px-4 text-[16px] font-semibold transition ${adminTab === "ferias" ? "bg-[var(--charcoal)] text-white" : "bg-white text-[var(--charcoal)] ring-1 ring-[#d8dce2] hover:bg-[var(--mist)]"}`}
+              >
+                Mapa de Férias
+              </button>
+            </div>
+          ) : null}
+        </div>
         <div className="flex items-center gap-2">
           {admin ? null : <ThemeToggle />}
-          {tech ? <button type="button" data-testid="tecnico-atual" className="h-12 rounded-xl border border-[var(--line)] bg-[var(--mist)] px-4 text-[18px] font-semibold text-[var(--text)]" onClick={() => { setTechId(""); setOrderId(""); setChat(false); setCaseFor(""); }}>{tech.name}</button> : <h1 className="text-[28px] font-semibold">{admin ? "" : "Modo oficina"}</h1>}
+          {tech && (!admin || adminTab === "equipa") ? <button type="button" data-testid="tecnico-atual" className="h-12 rounded-xl border border-[var(--line)] bg-[var(--mist)] px-4 text-[18px] font-semibold text-[var(--text)]" onClick={() => { setTechId(""); setOrderId(""); setChat(false); setCaseFor(""); }}>{tech.name}</button> : <h1 className="text-[28px] font-semibold">{admin ? "" : "Modo oficina"}</h1>}
         </div>
       </div>
-      {!tech ? (
+      {admin && adminTab === "ferias" ? (
+        <VacationMap />
+      ) : !tech ? (
         <div className="grid gap-4 pb-4">
           <div className="flex flex-wrap gap-2">
             {users.map((user) => (

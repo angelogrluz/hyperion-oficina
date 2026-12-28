@@ -24,12 +24,12 @@ const oilLine = {
   stockEntry: null,
 };
 
-test("óleos reais (mesmo em família Produto) levam ECOLUB; peças com «óleo» na descrição não", () => {
-  assert.equal(isOilArticle({ family: "Produto", ref: "OIL5W30", description: oilLine.description, isOil: false }), true);
+test("ECOLUB dispara apenas na família Óleo/Lubrificante e deteta litros na descrição", () => {
+  assert.equal(isOilArticle({ family: "Óleo", ref: "OIL5W30", description: oilLine.description, isOil: true }), true);
   assert.equal(isOilArticle({ family: "Óleo", ref: "OLEO-5W30" }), true);
   assert.equal(isOilArticle({ family: "Lubrificante", ref: "LUB-5W40", description: "ÓLEO MOTOR 5W40 (L)" }), true);
-  assert.equal(isOilArticle({ family: "Produto", ref: "ATF5L", description: "FLUIDO ATF CVT 5L", isOil: false }), true);
-  assert.equal(isOilArticle({ family: "Produto", ref: "DIR1L", description: "Óleo Direcção Assistida", isOil: false }), true);
+  assert.equal(isOilArticle({ family: "Produto", ref: "OIL5W30", description: oilLine.description, isOil: true }), false);
+  assert.equal(isOilArticle({ family: "Produto", ref: "ATF5L", description: "FLUIDO ATF CVT 5L", isOil: false }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "BUJ-OL", description: "BUJÃO DE ÓLEO", isOil: true }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "FLT-OL", description: "FILTRO DE ÓLEO" }), false);
   assert.equal(isOilArticle({ family: "Produto", ref: "PST", description: "PASTILHAS DIANTEIRAS" }), false);

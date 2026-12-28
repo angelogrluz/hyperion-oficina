@@ -19,13 +19,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ApprovalBadge } from "@/components/approval-badge";
-import { APPROVAL_LABEL, type Approval } from "@/lib/approval";
+import { APPROVAL_COLOR, APPROVAL_LABEL, type Approval } from "@/lib/approval";
+import { CLOSE_REASON_LABEL, CLOSE_REASON_STYLE, type OrderCloseRecord } from "@/lib/order-close";
+import { formatShortPtDate, getTechnicianVacationOnDate, readVacations, subscribeVacations, vacationsSnapshot } from "@/lib/vacations";
 import { readSymptoms, subscribeSymptoms, writeSymptoms, type SymptomItem } from "@/lib/browser-cache";
 import { DRAFT_SYMPTOMS_ID } from "@/lib/symptom-drafts";
 import { readDeliveryPromise, subscribeDeliveryPromises, writeDeliveryPromise } from "@/lib/delivery-promises";
 import { LINE_KINDS, lineKindLabel } from "@/lib/line-kinds";
 import { defaultMargin, includesSearch, isOilArticle, lineAmounts, marginFromCost, normalizeArticleDescription, parseDecimal, prefillUnitCost, priceFromMargin, round2, roundPrice } from "@/lib/domain";
-import { formatEUR } from "@/lib/format";
+import { formatEUR, lisbonParts } from "@/lib/format";
 import type { StockLink } from "@/lib/stock-entry";
 import { isConsumableGroupEntry, isPurchaseStockLink, readConsumableGroups, subscribeConsumableGroups, type ConsumableGroup, type LineStockMeta } from "@/lib/consumable-groups";
 import { buildInvoiceNotes, DRAFT_OBSERVATIONS_ID, formatVehicleObservationLine, readInvoiceObservations, subscribeInvoiceObservations, writeInvoiceObservations } from "@/lib/invoice-observations";
@@ -109,6 +111,8 @@ export function FolhaView({
   onNextService,
   onLookup,
   onSave,
+  onCloseProcess,
+  closeRecord,
   approval,
   approvalAt,
   onApproval,
@@ -214,6 +218,8 @@ export function FolhaView({
   onNextService: (value: string) => void;
   onLookup: () => void;
   onSave: (status?: string) => void;
+  onCloseProcess?: () => void;
+  closeRecord?: OrderCloseRecord | null;
   approval?: Approval;
   approvalAt?: string | null;
   onApproval?: (next: Approval) => void;
@@ -286,6 +292,7 @@ export function FolhaView({
   const allowDelete = can("obras.apagar");
   const allowApprove = can("obras.aprovar");
   const allowClose = can("obras.fechar");
+  const vacationsRaw = useSyncExternalStore(subscribeVacations, vacationsSnapshot, vacationsSnapshot);
   const allowQuote = can("orcamentos.criar");
   const allowInvoice = can("faturacao.faturar");
   const technicians = readUsers().filter((user) => user.active && user.technician);
@@ -612,6 +619,7 @@ export function FolhaView({
               <p data-testid="folha-numero" className="text-[17px] font-semibold whitespace-nowrap">{number ?? "Nova"}</p>
               {statusLabel && !(approval && statusLabel !== "Faturada" && statusLabel === APPROVAL_LABEL[approval]) ? <span className="rounded bg-[#1f4b3a] px-1.5 py-0.5 text-[12px] font-semibold text-white">{statusLabel}</span> : null}
               {imported ? <span className="rounded border border-[var(--glow)] px-1.5 py-0.5 text-[12px] font-semibold text-[var(--glow)]">Importado</span> : null}
+              {closeRecord ? <span data-testid="folha-close-reason" title={closeRecord.note || undefined} className={`rounded px-2 py-0.5 text-[13px] font-semibold ${CLOSE_REASON_STYLE[closeRecord.reason]}`}>{CLOSE_REASON_LABEL[closeRecord.reason]}</span> : null}
               {approval && statusLabel !== "Faturada" ? <ApprovalBadge approval={approval} at={approvalAt} /> : null}
             </div>
           </div>
@@ -635,7 +643,7 @@ export function FolhaView({
       </div>,
     );
     return () => setHeader(null);
-  }, [setHeader, number, statusLabel, imported, dateIn, promiseQuote, promiseDelivery, userName, locked, approval, approvalAt]);
+  }, [setHeader, number, statusLabel, imported, dateIn, promiseQuote, promiseDelivery, userName, locked, approval, approvalAt, closeRecord]);
 
   const computed = lines.map((line) => {
     const quantity = parseDecimal(line.quantity) ?? 0;
@@ -1169,26 +1177,29 @@ export function FolhaView({
               Abrir orçamento
             </Link>
           ) : null}
-          <div className="grid grid-cols-3 gap-1">
-            {([
-              ["aguarda", "Aguarda aprovação", "border-[#f5a524] bg-[#f5a524] text-[var(--ink)]", "border-[#f5a524] bg-white text-[#8a5a00]"],
-              ["aprovado", "Aprovado", "border-[#1f9d55] bg-[#1f9d55] text-white", "border-[#1f9d55] bg-white text-[#1f9d55]"],
-              ["recusado", "Não aprovado", "border-[#d64545] bg-[#d64545] text-white", "border-[#d64545] bg-white text-[#d64545]"],
-            ] as const).map(([value, label, filled, outlined]) => (
+          <div className="grid grid-cols-3 gap-1.5" data-testid="approval-buttons">
+            {(["aguarda", "aprovado", "recusado"] as const).map((value) => (
               <button
                 key={value}
                 type="button"
                 data-testid={`approval-${value}`}
+                data-approval-color={APPROVAL_COLOR[value].name}
                 aria-pressed={approval === value}
                 disabled={locked || pending || !onApproval || !allowApprove}
                 onClick={() => onApproval?.(value)}
-                className={`min-h-10 rounded-lg border px-1 text-[14px] leading-tight font-semibold disabled:opacity-50 ${approval === value ? filled : outlined}`}
+                className={`min-h-11 rounded-lg border px-1.5 py-1 text-[14px] leading-tight font-semibold transition disabled:opacity-50 ${approval === value ? APPROVAL_COLOR[value].activeButton : APPROVAL_COLOR[value].inactiveButton}`}
               >
-                {label}
+                {APPROVAL_LABEL[value]}
               </button>
             ))}
           </div>
-          {allowClose && !canReissue ? <Button type="button" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={locked || pending} onClick={() => withDraft((props) => props.onSave("concluida"))}>Fechar Processo</Button> : null}
+          {closeRecord ? (
+            <div data-testid="sidebar-close-reason" className={`rounded-lg px-2.5 py-2 text-[14px] font-semibold ${CLOSE_REASON_STYLE[closeRecord.reason]}`}>
+              <div>Fechada · {CLOSE_REASON_LABEL[closeRecord.reason]}</div>
+              {closeRecord.note ? <p className="mt-0.5 text-[13px] font-normal opacity-90">{closeRecord.note}</p> : null}
+            </div>
+          ) : null}
+          {allowClose && !canReissue ? <Button type="button" data-testid="fechar-processo" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={locked || pending} onClick={() => { if (onCloseProcess) onCloseProcess(); else withDraft((props) => props.onSave("concluida")); }}>Fechar Processo</Button> : null}
           {canInvoice && allowInvoice ? <Button type="button" data-testid="faturar" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={pending || Boolean(invoiceHint && !draftPending)} title={invoiceHint ?? undefined} onClick={() => withDraft((props) => props.onInvoice())}>Faturar</Button> : null}
           {canReissue && allowInvoice ? <Button type="button" data-testid="emitir-nova-fatura" className="h-10 bg-[var(--glow)] text-[17px] hover:bg-[var(--glow-deep)]" disabled={pending || (!hasLines && !draftPending)} title={!hasLines && !draftPending ? "Adiciona linhas para poder faturar." : undefined} onClick={() => withDraft((props) => props.onInvoice())}>Emitir nova fatura</Button> : null}
           {canInvoice && allowInvoice && invoiceHint && !draftPending ? <p data-testid="faturar-dica" className="text-[14px] text-[var(--muted-text)]">{invoiceHint}</p> : null}
@@ -1233,6 +1244,20 @@ export function FolhaView({
               {technicians.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
             </select>
           </label>
+          {(() => {
+            void vacationsRaw;
+            const selectedId = technicianOf(documentId || "");
+            if (!selectedId) return null;
+            const todayIso = lisbonParts().iso.slice(0, 10);
+            const vac = getTechnicianVacationOnDate(readVacations(), selectedId, todayIso);
+            if (!vac) return null;
+            const techName = technicians.find((u) => u.id === selectedId)?.name ?? "Este técnico";
+            return (
+              <p data-testid="aviso-ferias-tecnico" role="status" className="mt-1.5 rounded-md border border-[#f59e0b] bg-[#fffbeb] px-2.5 py-1.5 text-[14px] font-medium text-[#92400e]">
+                Aviso: {techName} está de férias até {formatShortPtDate(vac.endDate)}.
+              </p>
+            );
+          })()}
           <label className="mt-2 grid gap-1">
             Estado da obra
             <select data-testid="espera-obra" value={waitingOf(documentId || "")} disabled={locked || !documentId} onChange={(event) => { if (documentId) setWaiting(documentId, event.target.value as Waiting | ""); }} className="h-10 rounded border border-[var(--line)] bg-white px-2">
