@@ -8,6 +8,7 @@ import { markOrderPaid, markOrdersPaid } from "@/app/actions/documents";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { HomeBoard, type HomeRow } from "@/components/home-board";
+import { CLOSE_REASON_LABEL, hidesFromHomeBoard, orderClosesSnapshot, readOrderCloses, subscribeOrderCloses } from "@/lib/order-close";
 import { buildBoard } from "@/lib/home-board";
 import { estimatedHours } from "@/lib/technician-queue";
 import { readAssignments, subscribeOps } from "@/lib/workshop-ops";

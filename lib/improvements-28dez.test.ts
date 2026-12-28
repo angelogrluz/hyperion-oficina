@@ -131,3 +131,11 @@ test("Item 4: Mapa de Férias calculates PT holidays, working days, balances, ov
   raw = deleteVacationIn(raw, "v3");
   assert.equal(findVacationOverlaps(readVacationsIn(raw).entries, ["tech-1", "tech-2"], 2026).length, 0);
 });
+
+test("browser/src/main.tsx imports all order-close helpers it calls", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../browser/src/main.tsx", import.meta.url), "utf8");
+  for (const sym of ["CLOSE_REASON_LABEL", "hidesFromHomeBoard", "orderClosesSnapshot", "readOrderCloses", "subscribeOrderCloses"]) {
+    assert.match(src, new RegExp(`import [^;]*\\b${sym}\\b`), `Missing import for ${sym} in browser/src/main.tsx`);
+  }
+});
