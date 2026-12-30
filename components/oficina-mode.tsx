@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore, type PointerEvent as ReactPo
 import { AjudaChat, CaseForm } from "@/components/ajuda-chat";
 import { ProductBackButton } from "@/components/product-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { PicagensPanel } from "@/components/picagens-panel";
 import { VacationMap } from "@/components/vacation-map";
 import { readTheme, subscribeTheme } from "@/lib/theme";
 import { pinMatches, readUsers, subscribeAccess } from "@/lib/user-settings";
@@ -69,7 +70,7 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
   // Obra whose «Avaria / Solução» the technician is asked for, right after «Terminar».
   const [caseFor, setCaseFor] = useState("");
   const [confirmDone, setConfirmDone] = useState(false);
-  const [adminTab, setAdminTab] = useState<"equipa" | "ferias">("equipa");
+  const [adminTab, setAdminTab] = useState<"equipa" | "picagens" | "ferias">("equipa");
   const [doneMsg, setDoneMsg] = useState("");
   const [touched, setTouched] = useState(Date.now());
   const [now, setNow] = useState(Date.now());
@@ -163,6 +164,16 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
               <button
                 type="button"
                 role="tab"
+                data-testid="tab-picagens"
+                aria-selected={adminTab === "picagens"}
+                onClick={() => { setAdminTab("picagens"); setTechId(""); setOrderId(""); }}
+                className={`h-10 rounded-full px-4 text-[16px] font-semibold transition ${adminTab === "picagens" ? "bg-[var(--charcoal)] text-white" : "bg-white text-[var(--charcoal)] ring-1 ring-[#d8dce2] hover:bg-[var(--mist)]"}`}
+              >
+                Picagens
+              </button>
+              <button
+                type="button"
+                role="tab"
                 data-testid="tab-mapa-ferias"
                 aria-selected={adminTab === "ferias"}
                 onClick={() => { setAdminTab("ferias"); setTechId(""); setOrderId(""); }}
@@ -178,7 +189,9 @@ export function OficinaMode({ orders, admin = false }: { orders: OficinaOrder[];
           {tech && (!admin || adminTab === "equipa") ? <button type="button" data-testid="tecnico-atual" className="h-12 rounded-xl border border-[var(--line)] bg-[var(--mist)] px-4 text-[18px] font-semibold text-[var(--text)]" onClick={() => { setTechId(""); setOrderId(""); setChat(false); setCaseFor(""); }}>{tech.name}</button> : <h1 className="text-[28px] font-semibold">{admin ? "" : "Modo oficina"}</h1>}
         </div>
       </div>
-      {admin && adminTab === "ferias" ? (
+      {admin && adminTab === "picagens" ? (
+        <PicagensPanel orders={orders} />
+      ) : admin && adminTab === "ferias" ? (
         <VacationMap />
       ) : !tech ? (
         <div className="grid gap-4 pb-4">

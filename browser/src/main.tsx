@@ -39,6 +39,8 @@ import { OficinaMode, TechnicianStatus, type OficinaOrder } from "@/components/o
 import { AgendaPage } from "@/components/agenda-page";
 import { ResultsPage } from "@/components/results-page";
 import { ClientAccount, invoiceTotal } from "@/components/client-account";
+import { FinanceiroPage } from "@/components/financeiro-page";
+import { buildOpenClientBalances } from "@/lib/financeiro";
 import { isCreditPayment, receiptCanBePrinted } from "@/lib/moloni/service";
 import { canAuthorizeCredit, CREDIT_CLIENTS_KEY, creditClientsSnapshot, isCreditAuthorizedIn, setClientCreditAuthorized, subscribeCreditClients } from "@/lib/client-credit";
 import { PontosPage } from "@/components/pontos-page";
@@ -1163,6 +1165,21 @@ function ResultsScreen() {
   return <ResultsPage orders={data.orders} purchases={data.purchases} purchaseLines={data.purchaseLines} quotes={data.quotes} />;
 }
 
+function FinanceiroScreen() {
+  const snap = useSnap();
+  if (!can("faturacao.ver")) {
+    return <p data-testid="financeiro-sem-permissao" className="p-6 text-[16px] text-[var(--muted-text)]">Não tens permissão para aceder ao Financeiro.</p>;
+  }
+  if (!snap) return null;
+  const summary = buildOpenClientBalances({
+    clients: snap.clients,
+    orders: snap.orders,
+    lines: snap.lines,
+    invoiceLogs: snap.invoiceLogs,
+  });
+  return <FinanceiroPage summary={summary} />;
+}
+
 function ClientScreen() {
   const { id } = useParams();
   const snap = useSnap();
@@ -1307,6 +1324,7 @@ function WorkshopRoutes({ location }: { location?: Location }) {
         <Route path="/orcamentos" element={<DocumentLists kind="orcamentos" />} />
         <Route path="/agenda" element={<AgendaScreen />} />
         <Route path="/resultados" element={<ResultsScreen />} />
+          <Route path="/financeiro" element={<FinanceiroScreen />} />
       </Route>
       <Route path="/administracao" element={<Navigate to="/admin" replace />} />
       <Route path="*" element={<Navigate to={getActiveSlug() ? `/${getActiveSlug()}` : "/"} replace />} />

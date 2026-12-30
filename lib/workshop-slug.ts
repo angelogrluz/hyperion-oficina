@@ -59,7 +59,7 @@ export function slugMatches(user: { slug?: string | null; companyName?: string |
 const WORKSHOP_ROUTES = new Set([
   "ordens", "clientes", "viaturas", "artigos", "compras", "movimentos",
   "modo-oficina", "oficina", "tecnicos", "pontos", "definicoes", "faturas",
-  "recibos", "orcamentos", "agenda", "resultados", "entrar", "registar", "admin",
+  "recibos", "orcamentos", "agenda", "resultados", "financeiro", "entrar", "registar", "admin",
 ]);
 
 function slugFromLocation() {
@@ -96,7 +96,7 @@ export const AFTER_LOGIN_PATH_KEY = "oficinaplan-after-login";
 const BARE_WORKSHOP_SEGMENTS = new Set([
   "ordens", "clientes", "viaturas", "artigos", "compras", "movimentos",
   "modo-oficina", "oficina", "tecnicos", "pontos", "definicoes", "faturas",
-  "recibos", "orcamentos", "agenda", "resultados",
+  "recibos", "orcamentos", "agenda", "resultados", "financeiro",
 ]);
 
 /** True when pathname is an internal workshop route without a /{slug}/ prefix (e.g. /movimentos). */

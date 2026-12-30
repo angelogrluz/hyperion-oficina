@@ -88,6 +88,7 @@ function AppMenu({ pathname, totals, extra, onNavigate }: { pathname: string; to
         <MenuLink href="/agenda" label="Agenda" active={active("/agenda")} onNavigate={onNavigate} />
         {allow("obras.ver") ? <MenuLink href="/ordens" label="Obras / Serviços" active={pathname === "/ordens" || pathname.startsWith("/ordens/")} onNavigate={onNavigate} /> : null}
         {allow("clientes.ver") ? <MenuLink href="/clientes" label="Clientes e Viaturas" active={active("/clientes") || active("/viaturas")} onNavigate={onNavigate} /> : null}
+        {allow("faturacao.ver") ? <MenuLink href="/financeiro" label="Financeiro" active={active("/financeiro")} onNavigate={onNavigate} /> : null}
         {allow("artigos.ver") ? <MenuLink href="/artigos" label="Stock e Peças" active={active("/artigos") || active("/movimentos")} onNavigate={onNavigate} /> : null}
         {allow("compras") ? <MenuLink href="/compras" label="Fornecedores e Compras" active={active("/compras")} onNavigate={onNavigate} /> : null}
         {allow("tecnicos") ? <MenuLink href="/tecnicos" label="Técnicos" active={active("/tecnicos")} onNavigate={onNavigate} /> : null}
