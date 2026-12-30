@@ -26,6 +26,7 @@ import {
 import { CONSUMIDOR_FINAL, consumerLimitError, vehicleClientForSheet } from "@/lib/consumidor";
 import { lineMovesStock } from "@/lib/stock-policy";
 import { stockEntryToKeep } from "@/lib/stock-entry";
+import { readOrderCloses } from "@/lib/order-close";
 import { purchaseTypeMovesStock } from "@/src/config";
 import { issueMoloniInvoice, isCreditPayment, paidAtAfterInvoice, issueMoloniQuote, SHEET_PAYMENTS } from "@/lib/moloni/service";
 import { creditOfferedFor, readCreditStore } from "@/lib/client-credit";
@@ -1835,12 +1836,26 @@ export async function commitStockEntryRecord(input: StockEntryInput) {
         vatRate: input.vat,
         date: input.date,
       };
+      // Only lines already saved on an obra count here. A line not saved yet is deducted by the obra save that follows.
+      // Quotes never move stock, and an obra cancelled with its stock already restored must not be deducted again.
+      const closes = readOrderCloses();
+      const affectedObraLines = () =>
+        snap.lines.filter(
+          (doc) =>
+            Boolean(doc.orderId) &&
+            !closes[doc.orderId as string]?.stockRestored &&
+            (doc.id === input.lineId || (isPurchaseStockLink(doc.stockEntry) && doc.stockEntry.purchaseLineId === purchaseLineId)),
+        );
+      const linesBeforeLink = affectedObraLines().map((doc) => ({ ...doc }));
       for (const doc of snap.lines) {
         if (doc.id === input.lineId || (isPurchaseStockLink(doc.stockEntry) && doc.stockEntry.purchaseLineId === purchaseLineId)) {
           doc.stockEntry = link;
           if (doc.kind === "peca") doc.articleId = article.id;
         }
       }
+      // Linking the article here bypassed the obra save, so a line saved without an article was never deducted.
+      // Compare before/after: deducts a newly linked line, moves stock when the article changes, no-op when already deducted.
+      adjustOilStock(snap, linesBeforeLink, affectedObraLines());
       syncLastCost(snap, article.id);
       saved = { link, article: viewArticle(article) };
     });
