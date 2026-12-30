@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
-import { readCloudUser, resolveCompanyPublic, signIn, signOut, signUp, subscribeCloud, type CloudUser } from "@/browser/src/cloud";
+import { readCloudUser, requestPlatformAdminPasswordReset, resolveCompanyPublic, signInPlatformAdmin, signOut, signUp, subscribeCloud, type CloudUser } from "@/browser/src/cloud";
 import { EntryBrand } from "@/components/entry-brand";
 import { ProductMark } from "@/components/product-mark";
 import { Button } from "@/components/ui/button";
@@ -131,6 +131,10 @@ export function Landing({ signedInSlug }: { signedInSlug?: string | null }) {
 export function SlugFinder() {
   const [slug, setSlug] = useState("");
   const [error, setError] = useState("");
+  const [recover, setRecover] = useState(false);
+  const [recoverUser, setRecoverUser] = useState("admin");
+  const [recoverInfo, setRecoverInfo] = useState("");
+  const [recoverPending, setRecoverPending] = useState(false);
   useEffect(() => { setActiveSlug(null); document.title = "OficinaPlan"; }, []);
   return (
     <main className="grid min-h-screen md:grid-cols-[1.08fr_0.92fr]">
@@ -153,6 +157,42 @@ export function SlugFinder() {
           {error ? <p className="mt-3 text-[15px] text-[#9c4036]">{error}</p> : null}
           <Button type="submit" className="mt-4 h-12 w-full bg-[var(--ink)] text-[17px] hover:bg-[var(--graphite)]">Abrir a oficina</Button>
           <p className="mt-4 text-[15px] text-[var(--muted-text)]">Ainda não tens conta? <Link to="/registar" className="font-semibold text-[var(--glow-deep)]">Regista a tua oficina</Link></p>
+          {!recover ? (
+            <button type="button" data-testid="entrar-esqueci" className="mt-4 text-[15px] font-medium text-[var(--glow-deep)]" onClick={() => { setRecover(true); setRecoverInfo(""); }}>Esqueci-me da palavra-passe</button>
+          ) : (
+            <div data-testid="entrar-recuperar" className="mt-5 grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4">
+              <p className="text-[16px] font-semibold text-[var(--ink)]">Recuperar a palavra-passe</p>
+              <p className="text-[15px] text-[var(--muted-text)]">Indica o endereço da tua oficina e o teu utilizador. Se fores o administrador da oficina, enviamos um e-mail com um link para definires uma palavra-passe nova.</p>
+              <label className="grid gap-1 text-[15px] font-medium text-[var(--ink)]">Endereço da oficina
+                <Input value={slug} onChange={(event) => setSlug(event.target.value.toLowerCase())} className="h-12 border-[var(--line)] bg-white text-[17px]" placeholder="a-minha-oficina" autoCapitalize="none" />
+              </label>
+              <label className="grid gap-1 text-[15px] font-medium text-[var(--ink)]">Utilizador
+                <Input value={recoverUser} onChange={(event) => setRecoverUser(event.target.value)} autoComplete="username" autoCapitalize="none" className="h-12 border-[var(--line)] bg-white text-[17px]" />
+              </label>
+              {recoverInfo ? <p className="text-[15px] text-[var(--glow-deep)]" role="status">{recoverInfo}</p> : null}
+              <div className="flex flex-wrap gap-3">
+                <Button
+                  type="button"
+                  disabled={recoverPending}
+                  className="h-12 bg-[var(--ink)] px-5 text-[16px] hover:bg-[var(--graphite)]"
+                  onClick={() => {
+                    const next = slug.trim().toLowerCase();
+                    const problem = slugError(next);
+                    if (problem) { setError(problem); return; }
+                    if (!recoverUser.trim()) { setError("Indica o utilizador."); return; }
+                    setError("");
+                    setRecoverPending(true);
+                    void forgotOwnerPassword(next, recoverUser).then((result) => {
+                      setRecoverPending(false);
+                      if ("error" in result && result.error) setError(result.error);
+                      else setRecoverInfo("Se este utilizador for o administrador da oficina, enviámos um e-mail com um link para definires uma palavra-passe nova. Vê também o spam.");
+                    });
+                  }}
+                >{recoverPending ? "A enviar…" : "Enviar link"}</Button>
+                <button type="button" className="text-[15px] font-medium text-[var(--glow-deep)]" onClick={() => { setRecover(false); setRecoverInfo(""); }}>Cancelar</button>
+              </div>
+            </div>
+          )}
         </form>
       </section>
     </main>
@@ -355,9 +395,73 @@ export function BrandedLogin({ slug }: { slug: string }) {
   );
 }
 
-export function PlatformScreen({ user, children }: { user: CloudUser | null; children: React.ReactNode }) {
+function AdminLoginForm() {
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
   const [pending, setPending] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  return (
+    <form
+      className="grid w-full max-w-md gap-4 rounded-2xl bg-white p-8 shadow-[0_12px_40px_rgba(19,27,36,.08)]"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setPending(true);
+        setError("");
+        setInfo("");
+        void signInPlatformAdmin(login, password).then(async (result) => {
+          if ("error" in result && result.error) { setPending(false); setError(result.error); return; }
+          const signed = "user" in result ? result.user : undefined;
+          if (!signed?.platformAdmin) {
+            await signOut();
+            setPending(false);
+            setError("Esta página é só para a administração do OficinaPlan.");
+            return;
+          }
+          window.location.assign("/admin");
+        });
+      }}
+    >
+      <ProductMark />
+      <h1 className="text-[26px] font-semibold text-[var(--ink)]">Administração OficinaPlan</h1>
+      <p className="text-[15px] text-[var(--muted-text)]">Entra com a conta de administração da plataforma.</p>
+      <label className="grid gap-1 text-[15px] font-medium text-[var(--ink)]">Utilizador
+        <Input name="username" type="text" required autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={login} onChange={(event) => setLogin(event.target.value)} className="h-12 border-[var(--line)] text-[17px]" data-testid="admin-utilizador" />
+      </label>
+      <label className="grid gap-1 text-[15px] font-medium text-[var(--ink)]">Palavra-passe
+        <span className="relative">
+          <Input name="password" type={show ? "text" : "password"} required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12 border-[var(--line)] pr-16 text-[17px]" data-testid="admin-password" />
+          <button type="button" className="absolute top-1/2 right-3 -translate-y-1/2 text-[14px] font-semibold text-[var(--glow-deep)]" onClick={() => setShow((value) => !value)}>{show ? "Ocultar" : "Mostrar"}</button>
+        </span>
+      </label>
+      {error ? <p className="text-[15px] font-semibold text-[#9c4036]" role="alert" data-testid="admin-erro">{error}</p> : null}
+      {info ? <p className="text-[15px] text-[var(--glow-deep)]" role="status" data-testid="admin-info">{info}</p> : null}
+      <Button type="submit" disabled={pending} className="h-12 bg-[var(--ink)] text-[17px] hover:bg-[var(--graphite)]">{pending ? "A entrar…" : "Entrar"}</Button>
+      <button
+        type="button"
+        data-testid="admin-esqueci"
+        disabled={recovering}
+        className="justify-self-start text-[15px] font-medium text-[var(--glow-deep)]"
+        onClick={() => {
+          if (!login.trim()) { setError("Indica o utilizador."); setInfo(""); return; }
+          setError("");
+          setInfo("");
+          setRecovering(true);
+          void requestPlatformAdminPasswordReset(login).then((result) => {
+            setRecovering(false);
+            if ("error" in result && result.error) setError(result.error);
+            else setInfo(("message" in result && result.message) || "Se existir uma conta de administração com este utilizador, enviámos um e-mail com um link para definires uma palavra-passe nova.");
+          });
+        }}
+      >{recovering ? "A enviar…" : "Esqueci-me da palavra-passe"}</button>
+      <Link to="/" className="text-[15px] text-[var(--glow-deep)]">Voltar ao site</Link>
+    </form>
+  );
+}
+
+export function PlatformScreen({ user, children }: { user: CloudUser | null; children: React.ReactNode }) {
   useEffect(() => { setActiveSlug(null); document.title = "Administração · OficinaPlan"; }, []);
   if (user?.platformAdmin) {
     return (
@@ -374,35 +478,7 @@ export function PlatformScreen({ user, children }: { user: CloudUser | null; chi
   }
   return (
     <main className="grid min-h-screen place-items-center bg-[var(--paper)] px-5 py-10">
-      <form
-        className="grid w-full max-w-md gap-4 rounded-2xl bg-white p-8 shadow-[0_12px_40px_rgba(19,27,36,.08)]"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          setPending(true);
-          setError("");
-          void signIn(String(data.get("email") ?? ""), String(data.get("password") ?? "")).then(async (result) => {
-            if ("error" in result && result.error) { setPending(false); setError(result.error); return; }
-            const signed = "user" in result ? result.user : undefined;
-            if (!signed?.platformAdmin) {
-              await signOut();
-              setPending(false);
-              setError("Esta página é só para a administração do OficinaPlan.");
-              return;
-            }
-            window.location.assign("/admin");
-          });
-        }}
-      >
-        <ProductMark />
-        <h1 className="text-[26px] font-semibold text-[var(--ink)]">Administração OficinaPlan</h1>
-        <p className="text-[15px] text-[var(--muted-text)]">Entra com a conta de administração da plataforma.</p>
-        <Input name="email" type="email" required placeholder="E-mail" className="h-12 border-[var(--line)]" />
-        <Input name="password" type="password" required minLength={6} placeholder="Palavra-passe" className="h-12 border-[var(--line)]" />
-        {error ? <p className="text-[15px] text-[#9c4036]">{error}</p> : null}
-        <Button type="submit" disabled={pending} className="h-12 bg-[var(--ink)] hover:bg-[var(--graphite)]">{pending ? "A entrar…" : "Entrar"}</Button>
-        <Link to="/" className="text-[15px] text-[var(--glow-deep)]">Voltar ao site</Link>
-      </form>
+      <AdminLoginForm />
     </main>
   );
 }

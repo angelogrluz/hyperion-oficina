@@ -70,7 +70,7 @@ function CreditAuthorization({ credit }: { credit: CreditControl }) {
   );
 }
 
-export function ClientAccount({ client, invoices, onSettle, onSettleMany, credit }: { client: { id: string; name: string; nif: string; phone: string; email: string }; invoices: Invoice[]; /** Present only for people allowed to register payments. */ onSettle?: (invoiceId: string) => Promise<{ ok: boolean; error?: string }>; /** Settle several invoices at once; same permission and same mark-as-paid as onSettle. */ onSettleMany?: (invoiceIds: string[]) => Promise<{ ok: boolean; error?: string }>; credit?: CreditControl }) {
+export function ClientAccount({ client, invoices, onSettle, onSettleMany, credit }: { client: { id: string; name: string; nif: string; phone: string; email: string; address?: string; postalCode?: string; city?: string }; invoices: Invoice[]; /** Present only for people allowed to register payments. */ onSettle?: (invoiceId: string) => Promise<{ ok: boolean; error?: string }>; /** Settle several invoices at once; same permission and same mark-as-paid as onSettle. */ onSettleMany?: (invoiceIds: string[]) => Promise<{ ok: boolean; error?: string }>; credit?: CreditControl }) {
   const [openOnly, setOpenOnly] = useState(false);
   const [settling, setSettling] = useState<Invoice | null>(null);
   const [settlePending, setSettlePending] = useState(false);
@@ -97,10 +97,17 @@ export function ClientAccount({ client, invoices, onSettle, onSettleMany, credit
             <h2 className="text-[20px] font-semibold">Conta corrente</h2>
             <p className="text-[16px]">Em dívida: <span data-testid="saldo" className="font-semibold">{formatEUR(due)}</span></p>
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+          <a
+            data-testid="imprimir-conta-corrente"
+            href={workshopPath(`/clientes/${client.id}/conta-corrente`)}
+            className="inline-flex h-11 items-center rounded-lg border border-[var(--glow)] bg-white px-4 text-[16px] font-semibold text-[var(--glow-deep)] hover:bg-[var(--paper)]"
+          >Imprimir conta corrente</a>
           <label className="flex items-center gap-2 text-[16px]">
             <input data-testid="por-pagar" type="checkbox" checked={openOnly} onChange={(event) => setOpenOnly(event.target.checked)} />
             Por pagar
           </label>
+          </div>
         </div>
         {selectable && unpaidIds.length > 0 ? (
           <div data-testid="liquidar-barra" className="flex flex-wrap items-center gap-3 border-b border-[var(--line)] bg-[#f4faf6] px-4 py-3">

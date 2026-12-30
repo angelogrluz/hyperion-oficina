@@ -1,5 +1,6 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { blankCompany } from "@/lib/company-settings";
+import { ADMIN_LOGIN_ERROR, adminRequestPasswordReset, adminSignIn, passwordResetRedirect } from "@/lib/admin-login";
 import { CLOUD_OWNER_KEY, CLOUD_SESSION_FLAG, DEVICE_STASH_KEY } from "@/lib/cloud-session";
 import { billingLabel } from "@/lib/moloni/service";
 import { deepEqual, mergeSettings } from "@/lib/settings-merge";
@@ -225,6 +226,64 @@ export async function resetPassword(email: string, nextPath = "/entrar") {
   if (!db) return { error: "O servidor ainda não está configurado." };
   const { error } = await db.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}${nextPath.startsWith("/") ? nextPath : `/${nextPath}`}` });
   if (error) return { error: "Não foi possível enviar o e-mail. Confirma o endereço." };
+  return { error: "" };
+}
+
+/** Platform admin login: username or e-mail. Usernames are resolved on the server (platform admins only). */
+export async function lookupPlatformAdminEmail(login: string): Promise<string | null> {
+  const db = supabase();
+  if (!db) return null;
+  const { data, error } = await db.rpc("platform_admin_login_email", { p_login: login.trim() });
+  if (error || typeof data !== "string" || !data) return null;
+  return data;
+}
+
+export async function signInPlatformAdmin(login: string, password: string) {
+  const db = supabase();
+  if (!db) return { error: "O servidor ainda não está configurado." };
+  const result = await adminSignIn(login, password, {
+    lookupAdminEmail: lookupPlatformAdminEmail,
+    signInWithEmail: async (email, secret) => {
+      const { data, error } = await db.auth.signInWithPassword({ email, password: secret });
+      return { ok: !error && Boolean(data.session) };
+    },
+    sendReset: async () => ({ ok: false }),
+  });
+  if (!result.ok) return { error: result.error };
+  const { data } = await db.auth.getSession();
+  current = data.session ? await loadMembership(data.session) : null;
+  await ensureRemoteIdentity(current);
+  emit();
+  if (!current) return { error: ADMIN_LOGIN_ERROR };
+  return { user: current };
+}
+
+/** Sends the admin reset e-mail. The answer is always the same neutral message. */
+export async function requestPlatformAdminPasswordReset(login: string) {
+  const db = supabase();
+  if (!db) return { error: "O servidor ainda não está configurado." };
+  return adminRequestPasswordReset(login, {
+    lookupAdminEmail: lookupPlatformAdminEmail,
+    signInWithEmail: async () => ({ ok: false }),
+    sendReset: async (email, redirectTo) => {
+      const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo });
+      return { ok: !error };
+    },
+  }, passwordResetRedirect(window.location.origin, "admin"));
+}
+
+export async function updateOwnPassword(password: string) {
+  const db = supabase();
+  if (!db) return { error: "O servidor ainda não está configurado." };
+  const { data } = await db.auth.getSession();
+  if (!data.session) return { error: "Este link já não é válido ou expirou. Pede um novo link em «Esqueci-me da palavra-passe»." };
+  const { error } = await db.auth.updateUser({ password });
+  if (error) {
+    const message = String(error.message || "");
+    if (/different from the old/i.test(message)) return { error: "A palavra-passe nova tem de ser diferente da anterior." };
+    if (/at least/i.test(message)) return { error: "A palavra-passe deve ter pelo menos 6 caracteres." };
+    return { error: "Não foi possível guardar a palavra-passe nova. Pede um novo link e tenta outra vez." };
+  }
   return { error: "" };
 }
 

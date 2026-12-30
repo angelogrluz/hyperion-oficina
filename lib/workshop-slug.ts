@@ -13,6 +13,7 @@ export const RESERVED_SLUGS = [
   "login",
   "signup",
   "registo",
+  "repor-password",
 ] as const;
 
 const PUBLIC_PATHS = new Set(["/entrar", "/registar", "/admin"]);

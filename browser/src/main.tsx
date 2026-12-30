@@ -18,6 +18,8 @@ import { ImportBanner } from "@/components/import-banner";
 import { AccountHold } from "@/components/account-hold";
 import { EntryBrand } from "@/components/entry-brand";
 import { PlatformAdmin } from "@/components/platform-admin";
+import { isPasswordRecoveryPending, PasswordRecoveryPage } from "@/components/password-recovery";
+import { ContaCorrentePrint } from "@/components/conta-corrente-print";
 import { BrandedLogin, Landing, PlatformScreen, RegisterPage, SlugFinder, useSignedInSlug } from "@/components/site-pages";
 import { getActiveSlug, isBareWorkshopPath, OFFICE_ROLES, rememberAfterLoginPath, setActiveSlug, slugMatches, workshopPath } from "@/lib/workshop-slug";
 import { isConsumableGroupEntry, isPurchaseStockLink } from "@/lib/consumable-groups";
@@ -1180,14 +1182,8 @@ function FinanceiroScreen() {
   return <FinanceiroPage summary={summary} />;
 }
 
-function ClientScreen() {
-  const { id } = useParams();
-  const snap = useSnap();
-  const creditClients = useSyncExternalStore(subscribeCreditClients, creditClientsSnapshot, () => "{}");
-  if (!snap || !id) return null;
-  const client = snap.clients.find((item) => item.id === id);
-  if (!client) return <p className="p-6">Cliente não encontrado.</p>;
-  const invoices = snap.orders.filter((order) => order.clientId === client.id && order.invoiceNumber).sort((a, b) => newestFirst(a.invoiceIssuedAt || a.dateIn, b.invoiceIssuedAt || b.dateIn, a.invoiceNumber || a.number, b.invoiceNumber || b.number)).map((order) => ({
+function clientAccountInvoices(snap: NonNullable<ReturnType<typeof useSnap>>, clientId: string) {
+  return snap.orders.filter((order) => order.clientId === clientId && order.invoiceNumber).sort((a, b) => newestFirst(a.invoiceIssuedAt || a.dateIn, b.invoiceIssuedAt || b.dateIn, a.invoiceNumber || a.number, b.invoiceNumber || b.number)).map((order) => ({
     id: order.id,
     number: order.invoiceNumber ?? "",
     issuedAt: order.invoiceIssuedAt || order.dateOut || order.updatedAt,
@@ -1196,8 +1192,19 @@ function ClientScreen() {
     receiptReady: receiptCanBePrinted(order),
     onCredit: isCreditPayment(order.paymentMethod),
     plate: snap.vehicles.find((vehicle) => vehicle.id === order.vehicleId)?.plate ?? "",
+    orderNumber: order.number,
     creditNotes: creditNotesForInvoice(creditNotesFromLogs(snap.invoiceLogs, order.id), order.invoiceNumber).map((note) => ({ id: note.id, number: note.number, total: note.total, href: `/ordens/${order.id}/nota-credito/${note.id}` })),
   }));
+}
+
+function ClientScreen() {
+  const { id } = useParams();
+  const snap = useSnap();
+  const creditClients = useSyncExternalStore(subscribeCreditClients, creditClientsSnapshot, () => "{}");
+  if (!snap || !id) return null;
+  const client = snap.clients.find((item) => item.id === id);
+  if (!client) return <p className="p-6">Cliente não encontrado.</p>;
+  const invoices = clientAccountInvoices(snap, client.id);
   const creditAuthorized = isCreditAuthorizedIn({ [CREDIT_CLIENTS_KEY]: JSON.parse(creditClients) }, client.id);
   const credit = {
     authorized: creditAuthorized,
@@ -1207,7 +1214,7 @@ function ClientScreen() {
       toast.success(on ? "Crédito autorizado para este cliente." : "Crédito desativado para este cliente.");
     } : undefined,
   };
-  return <ClientAccount client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email }} invoices={invoices} credit={credit} onSettle={can("faturacao.faturar") ? async (orderId) => {
+  return <ClientAccount client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email, address: client.address, postalCode: client.postalCode, city: client.city }} invoices={invoices} credit={credit} onSettle={can("faturacao.faturar") ? async (orderId) => {
     const result = await markOrderPaid(orderId);
     if (!result.ok) { toast.error(result.error); return result; }
     toast.success("Fatura liquidada.");
@@ -1218,6 +1225,17 @@ function ClientScreen() {
     toast.success(orderIds.length === 1 ? "Fatura liquidada." : `${orderIds.length} faturas liquidadas.`);
     return result;
   } : undefined} />;
+}
+
+function ClientContaCorrentePrint() {
+  const { id } = useParams();
+  const params = useSearchParams();
+  const snap = useSnap();
+  if (!snap || !id) return null;
+  const client = snap.clients.find((item) => item.id === id);
+  if (!client) return <p className="p-6">Cliente não encontrado.</p>;
+  const invoices = clientAccountInvoices(snap, client.id);
+  return <ContaCorrentePrint client={{ id: client.id, name: client.name, nif: client.nif, phone: client.phone, email: client.email, address: client.address, postalCode: client.postalCode, city: client.city }} invoices={invoices} autoPrint={params.get("imprimir") === "1"} />;
 }
 
 function ordersForOficina(snap: NonNullable<ReturnType<typeof useSnap>>): OficinaOrder[] {
@@ -1294,6 +1312,7 @@ function FrameLayout() {
 function WorkshopRoutes({ location }: { location?: Location }) {
   return (
     <Routes location={location}>
+      <Route path="/clientes/:id/conta-corrente" element={<Gate><ClientContaCorrentePrint /></Gate>} />
       <Route path="/ordens/:id/imprimir" element={<Gate><SheetPrint /></Gate>} />
       <Route path="/ordens/:id/servicos" element={<Gate><SheetServices /></Gate>} />
       <Route path="/ordens/:id/orcamento" element={<Gate><BillingView kind="orcamento" /></Gate>} />
@@ -1373,6 +1392,7 @@ function AppRoutes() {
     );
   }
   const path = location.pathname;
+  if (isPasswordRecoveryPending()) return <PasswordRecoveryPage />;
   if (path === "/") return <Landing signedInSlug={signedInSlug} />;
   if (path === "/entrar" || path.startsWith("/entrar/")) return <SlugFinder />;
   if (path === "/registar") return <RegisterPage />;
